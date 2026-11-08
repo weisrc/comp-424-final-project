@@ -17,9 +17,9 @@ ID_SRC_OFFSET = 4
 ID_DEST_OFFSET = 0
 
 
-DECOMPOSITION_LUT = np.empty(2 ** 16, dtype=object)
-SCORE_LUT = np.empty(2 ** 16, dtype=np.int32)
-WIN_LUT = np.empty(2 ** 16, dtype=bool)
+DECOMPOSITION_LUT: np.ndarray
+SCORE_LUT: np.ndarray
+WIN_LUT: np.ndarray
 
 Beam = np.ndarray
 Mask = np.uint16
@@ -38,7 +38,7 @@ class StudentAgent(Agent):
         beam = pack_state(board, reserves, us, them)
         beam = next_beam(beam, obstacle, us, True)
         beam = top_beam(beam, 10, us)
-        return unpack_id(next_beam[0, ID])
+        return unpack_id(beam[0, ID])
 
 
 def pack_board(board: np.ndarray, size: int, player: int) -> Mask:
@@ -192,6 +192,11 @@ def remove_win_beam(beam: Beam, player: int) -> Beam:
 
 
 def init_luts() -> np.ndarray[MaskArray]:
+    global DECOMPOSITION_LUT, SCORE_LUT, WIN_LUT
+    DECOMPOSITION_LUT = np.empty(2 ** 16, dtype=object)
+    SCORE_LUT = np.empty(2 ** 16, dtype=np.int32)
+    WIN_LUT = np.empty(2 ** 16, dtype=bool)
+
     for i in range(2 ** 16):
         DECOMPOSITION_LUT[i] = decomposition_helper(i)
         SCORE_LUT[i] = score_helper(i)
