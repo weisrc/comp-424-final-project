@@ -2,16 +2,28 @@ from agents.agent import Agent
 from store import register_agent
 from constants import *
 import numpy as np
+from helpers import Move
 
 
-Mask = int  # u16
-Move = int  # u48
-State = int  # u96
+RESERVES = 3
+US = 0
+THEM = 4
+ID = 8
 
 
-MAX_DEPTH = 7
-PS, PM, PL, OS, OM, OL = 0, 16, 32, 48, 64, 80
-ALL = 0xffff
+ID_MOVE_FLAG = 0x1000
+ID_SIZE_OFFSET = 8
+ID_SRC_OFFSET = 4
+ID_DEST_OFFSET = 0
+
+
+DECOMPOSITION_LUT = np.empty(2 ** 16, dtype=object)
+SCORE_LUT = np.empty(2 ** 16, dtype=np.int32)
+WIN_LUT = np.empty(2 ** 16, dtype=bool)
+
+Beam = np.ndarray
+Mask = np.uint16
+MaskArray = np.ndarray
 
 
 @register_agent("student_agent")
@@ -19,164 +31,205 @@ class StudentAgent(Agent):
     def __init__(self):
         super().__init__()
         self.name = "StudentAgent"
+        init_luts()
 
-    def step(self, board: np.ndarray, reserves, player, opponent):
-        state = board_to_state(board, player, opponent)
-        stock = reserves_to_tuple(reserves, player, opponent)
-        obstacle = board_to_obstable_mask(board)
-
-
-class Stock:
-    __slots__ = ("ps", "pm", "pl", "os", "om", "ol")
-
-    def __init__(self, ps: int, pm: int, pl: int, os: int, om: int, ol: int):
-        self.ps = ps
-        self.pm = pm
-        self.pl = pl
-        self.os = os
-        self.om = om
-        self.ol = ol
+    def step(self, board: np.ndarray, reserves, us, them):
+        obstacle = pack_board(board, SMALL, 2)
+        beam = pack_state(board, reserves, us, them)
+        beam = next_beam(beam, obstacle, us, True)
+        beam = top_beam(beam, 10, us)
+        return unpack_id(next_beam[0, ID])
 
 
-def max_value(depth: int, state: State, obstacle: Mask, stock: Stock, alpha: int, beta: int) -> int:
-    top_s, top_m, top_l = top_player_mask(state)
-
-    if depth > MAX_DEPTH:
-        return eval(top_s, top_m, top_l)
-
-    if stock.ps > 0:
-        place_s = place_small_mask(state, obstacle)
-        for move in list_mask_moves(place_s):
-            stock.ps -= 1
-            alpha = max(alpha, min_value(depth + 1, state |
-                        move << PS, obstacle, stock, alpha, beta))
-            stock.ps += 1
-            if alpha >= beta:
-                return beta
-
-    if stock.pm > 0:
-        place_m = place_medium_mask(state, obstacle)
-        for move in list_mask_moves(place_m):
-            stock.pm -= 1
-            alpha = max(alpha, min_value(depth + 1, state |
-                        move << PM, obstacle, stock, alpha, beta))
-            stock.pm += 1
-            if alpha >= beta:
-                return beta
-
-    if stock.pl > 0:
-        place_l = place_large_mask(state, obstacle)
-        for move in list_mask_moves(place_l):
-            stock.pl -= 1
-            alpha = max(alpha, min_value(depth + 1, state |
-                        move << PL, obstacle, stock, alpha, beta))
-            stock.pl += 1
-            if alpha >= beta:
-                return beta
-
-    return alpha
-
-
-def min_value(depth: int, state: State, obstacle: Mask, stock: Stock, alpha: int, beta: int):
-    return beta
-
-
-def reserves_to_tuple(reserves: np.ndarray, player: int, opponent: int) -> Stock:
-    return Stock(int(reserves[player, SMALL]), int(reserves[opponent, SMALL]),
-                 int(reserves[player, MEDIUM]), int(
-                     reserves[opponent, MEDIUM]),
-                 int(reserves[player, LARGE]), int(reserves[opponent, LARGE]))
-
-
-def board_to_mask(board: np.ndarray, size: int, player: int) -> Mask:
+def pack_board(board: np.ndarray, size: int, player: int) -> Mask:
     out = 0
     for y in range(BOARD_SIZE):
         for x in range(BOARD_SIZE):
             offset = y * BOARD_SIZE + x
             bit = board[y, x, size] == player
             out |= bit << offset
-    return out
+    return np.uint16(out)
 
 
-def board_to_state(board: np.ndarray, player: int, opponent: int) -> State:
-    return 0 \
-        | board_to_mask(board, SMALL, player) << PS \
-        | board_to_mask(board, MEDIUM, player) << PM \
-        | board_to_mask(board, LARGE, player) << PL \
-        | board_to_mask(board, SMALL, opponent) << OS \
-        | board_to_mask(board, MEDIUM, opponent) << OM \
-        | board_to_mask(board, LARGE, opponent) << OL
+def pack_reserves(reserves: np.ndarray, player: int) -> np.uint16:
+    return np.uint16(
+        reserves[player, SMALL] << 0
+        | reserves[player, MEDIUM] << 2
+        | reserves[player, LARGE] << 4
+    )
 
 
-def board_to_obstable_mask(board: np.ndarray) -> Mask:
-    return board_to_mask(board, SMALL, OBSTACLE)
+def pack_state(board: np.ndarray, reserves: np.ndarray, us: int, them: int) -> Beam:
+    return np.array([[
+        pack_board(board, SMALL, us),
+        pack_board(board, MEDIUM, us),
+        pack_board(board, LARGE, us),
+        pack_reserves(reserves, us),
+        pack_board(board, SMALL, them),
+        pack_board(board, MEDIUM, them),
+        pack_board(board, LARGE, them),
+        pack_reserves(reserves, them),
+        0]], dtype=np.uint16)
 
 
-def place_small_mask(state: State, obstacle: Mask) -> Mask:
-    return ~(state >> PS | state >> OS
-             | state >> PM | state >> OM
-             | state >> PL | state >> OL | obstacle) & ALL
+def unpack_id(id: np.uint16) -> Move:
+    size = (id >> ID_SIZE_OFFSET) & 0xf
+    src = (id >> ID_SRC_OFFSET) & 0xf
+    dest = (id >> ID_DEST_OFFSET) & 0xf
+
+    is_move = (id & ID_MOVE_FLAG) != 0
+    src = (src // BOARD_SIZE, src % BOARD_SIZE) if is_move else None
+    dest = (dest // BOARD_SIZE, dest % BOARD_SIZE)
+
+    return Move(src, dest, size)
 
 
-def place_medium_mask(state: State, obstacle: Mask) -> Mask:
-    return ~(state >> PM | state >> OM
-             | state >> PL | state >> OL | obstacle) & ALL
+def place_masks(beam: Beam, obstacle: Mask) -> tuple[MaskArray, MaskArray, MaskArray]:
+    out = beam[:, US + LARGE].copy()
+    out[:] |= beam[:, THEM + LARGE]
+    mask_l = ~out
+    out[:] |= beam[:, US + MEDIUM]
+    out[:] |= beam[:, THEM + MEDIUM]
+    mask_m = ~out
+    out[:] |= beam[:, US + SMALL]
+    out[:] |= beam[:, THEM + SMALL]
+    np.invert(out, out)
+    return out, mask_m, mask_l
 
 
-def place_large_mask(state: State, obstacle: Mask) -> Mask:
-    return ~(state >> PL | state >> OL | obstacle) & ALL
+def top_masks(beam: Beam, player: int) -> tuple[MaskArray, MaskArray, MaskArray]:
+    opponent = 1 - player
+    top_s = beam[:, player, SMALL].copy()
+    top_s &= ~beam[:, opponent, MEDIUM]
+    top_s &= ~beam[:, opponent, LARGE]
+    top_m = beam[:, player, MEDIUM].copy()
+    top_m &= ~beam[:, opponent, LARGE]
+    top_l = beam[:, player, LARGE].copy()
+    return top_s, top_m, top_l
 
 
-def top_player_mask(state: State) -> tuple[Mask, Mask, Mask]:
-    top_s = (state >> PS) & ~(state >> OM | state >> OL)
-    top_m = (state >> PM) & ~(state >> OL)
-    top_l = (state >> PL)
-    return top_s & ALL, top_m & ALL, top_l & ALL
+def top_beam(beam: Beam, n: int, player: int) -> Beam:
+    top_s, top_m, top_l = top_masks(beam, player)
+    merged = top_s | top_m | top_l
+
+    values = SCORE_LUT[top_s] \
+        + SCORE_LUT[top_m] * 2 \
+        + SCORE_LUT[top_l] * 3 \
+        + WIN_LUT[merged] * 1000
+
+    if player == US:
+        n = -n
+
+    indices = np.argpartition(values, n)[:n]
+    return beam[indices]
 
 
-def top_opponent_mask(state: State) -> tuple[Mask, Mask, Mask]:
-    top_s = (state >> OS) ^ (state >> PM | state >> PL)
-    top_m = (state >> OM) ^ (state >> PL)
-    top_l = (state >> OL)
-    return top_s & ALL, top_m & ALL, top_l & ALL
+def next_beam(beam: Beam, obstacle: Mask, player: int, set_ids: bool) -> Beam:
+    place_s, place_m, place_l = place_masks(beam, obstacle)
+
+    reserves = beam[:, player + RESERVES]
+    has_s = reserves & 0b000011
+    has_m = reserves & 0b001100
+    has_l = reserves & 0b110000
+
+    place_s[~has_s] = 0
+    place_m[~has_m] = 0
+    place_l[~has_l] = 0
+
+    place_beam_s = beam_xor(beam, place_s, player, SMALL, set_ids)
+    place_beam_m = beam_xor(beam, place_m, player, MEDIUM, set_ids)
+    place_beam_l = beam_xor(beam, place_l, player, LARGE, set_ids)
+
+    if ALLOW_MOVES:
+        top_s, top_m, top_l = top_masks(beam, player)
+
+        move_beam_s = beam_xor(beam, top_s, player, SMALL, False, set_ids)
+        move_beam_m = beam_xor(beam, top_m, player, MEDIUM, False, set_ids)
+        move_beam_l = beam_xor(beam, top_l, player, LARGE, False, set_ids)
+
+        other = 4 - player
+        move_beam_s = remove_win_beam(move_beam_s, other)
+        move_beam_m = remove_win_beam(move_beam_m, other)
+        move_beam_l = remove_win_beam(move_beam_l, other)
+
+        move_beam_s = beam_xor(move_beam_s, place_s, player, SMALL, set_ids)
+        move_beam_m = beam_xor(move_beam_m, place_m, player, MEDIUM, set_ids)
+        move_beam_l = beam_xor(move_beam_l, place_l, player, LARGE, set_ids)
+
+        return np.concatenate((place_beam_s, place_beam_m, place_beam_l,
+                              move_beam_s, move_beam_m, move_beam_l))
+
+    return np.concatenate((place_beam_s, place_beam_m, place_beam_l))
 
 
-def list_place_moves(state: State, obstacle: Mask):
-    mask = place_small_mask(state, obstacle) << PS \
-        | place_medium_mask(state, obstacle) << PM \
-        | place_large_mask(state, obstacle) << PL
+def beam_xor(beam: Beam, mask: MaskArray, player: int,
+             size: int, set_ids: bool, is_move=False) -> Beam:
+    indices = np.arange(len(beam), dtype=np.uint16)
+    moves = DECOMPOSITION_LUT[mask]
+    repeats = np.array([len(m) for m in moves])
+    moves = np.concatenate(moves)
+    moves_indices = np.repeat(indices, repeats)
+    next_beam = np.zeros((len(moves), 9), dtype=np.uint16)
+    next_beam[:, player + size] = moves
+    next_beam[:] ^= beam[moves_indices]
 
+    if is_move:
+        next_beam[:, ID] |= ID_MOVE_FLAG
+        next_beam[:, ID] |= np.frexp(moves)[1] << ID_SRC_OFFSET
+    elif set_ids:
+        next_beam[:, ID] |= size << ID_SIZE_OFFSET
+        next_beam[:, ID] |= np.frexp(moves)[1] << ID_DEST_OFFSET
+
+    return next_beam
+
+
+def remove_win_beam(beam: Beam, player: int) -> Beam:
+    merged, top_m, top_l = top_masks(beam, player)
+    merged |= top_m
+    merged |= top_l
+    win = WIN_LUT[merged]
+    return beam[~win]
+
+
+def init_luts() -> np.ndarray[MaskArray]:
+    for i in range(2 ** 16):
+        DECOMPOSITION_LUT[i] = decomposition_helper(i)
+        SCORE_LUT[i] = score_helper(i)
+        WIN_LUT[i] = win_helper(i)
+
+
+def decomposition_helper(mask: int) -> MaskArray:
+    mask_array = np.zeros(mask.bit_count(), dtype=np.uint16)
+    mask_array_len = 0
     while mask:
-        move = mask & -mask
-        mask ^= move
-        yield move
+        bit = mask & -mask
+        mask_array[mask_array_len] = bit
+        mask ^= bit
+        mask_array_len += 1
+    return mask_array
 
 
-def is_win4(top_mask: Mask) -> bool:
-    return 0xf000 & top_mask == 0xf000 \
-        or 0x0f00 & top_mask == 0x0f00 \
-        or 0x00f0 & top_mask == 0x00f0 \
-        or 0x000f & top_mask == 0x000f \
-        or 0x8888 & top_mask == 0x8888 \
-        or 0x4444 & top_mask == 0x4444 \
-        or 0x2222 & top_mask == 0x2222 \
-        or 0x1111 & top_mask == 0x1111 \
-        or 0x8421 & top_mask == 0x8421 \
-        or 0x1248 & top_mask == 0x1248
+def score_helper(mask: int) -> int:
+    return 1 << (0xf000 & mask).bit_count() \
+        + 1 << (0x0f00 & mask).bit_count() \
+        + 1 << (0x00f0 & mask).bit_count() \
+        + 1 << (0x000f & mask).bit_count() \
+        + 1 << (0x8888 & mask).bit_count() \
+        + 1 << (0x4444 & mask).bit_count() \
+        + 1 << (0x2222 & mask).bit_count() \
+        + 1 << (0x1111 & mask).bit_count() \
+        + 1 << (0x8421 & mask).bit_count() \
+        + 1 << (0x1248 & mask).bit_count()
 
 
-def eval_helper(top_mask: Mask) -> int:
-    return 1 << (0xf000 & top_mask).bit_count() \
-        + 1 << (0x0f00 & top_mask).bit_count() \
-        + 1 << (0x00f0 & top_mask).bit_count() \
-        + 1 << (0x000f & top_mask).bit_count() \
-        + 1 << (0x8888 & top_mask).bit_count() \
-        + 1 << (0x4444 & top_mask).bit_count() \
-        + 1 << (0x2222 & top_mask).bit_count() \
-        + 1 << (0x1111 & top_mask).bit_count() \
-        + 1 << (0x8421 & top_mask).bit_count() \
-        + 1 << (0x1248 & top_mask).bit_count()
-
-
-def eval(top_s: Mask, top_m: Mask, top_l: Mask):
-    return eval_helper(top_s) + eval_helper(top_m) * 2 + eval_helper(top_l) * 3
+def win_helper(mask: int) -> bool:
+    return 0xf000 & mask == 0xf000 \
+        or 0x0f00 & mask == 0x0f00 \
+        or 0x00f0 & mask == 0x00f0 \
+        or 0x000f & mask == 0x000f \
+        or 0x8888 & mask == 0x8888 \
+        or 0x4444 & mask == 0x4444 \
+        or 0x2222 & mask == 0x2222 \
+        or 0x1111 & mask == 0x1111 \
+        or 0x8421 & mask == 0x8421 \
+        or 0x1248 & mask == 0x1248
