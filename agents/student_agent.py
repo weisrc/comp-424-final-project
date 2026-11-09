@@ -10,6 +10,7 @@ BEAM_WIDTH = 10000
 TEMPERATURE = 0.3
 ELITISM = 0.2
 DISCOUNT = 0.98
+HOSTILITY = 3
 
 STEP_MARGIN = 0.2
 RESERVES = 3
@@ -172,11 +173,7 @@ def top_masks(beam: Beam, player: int) -> tuple[MaskArray, MaskArray, MaskArray]
 def player_value(beam: Beam, obstacle_index: int, player: int) -> np.ndarray:
     top_s, top_m, top_l = top_masks(beam, player)
     merged = top_s | top_m | top_l
-    return SCORE_LUT[obstacle_index, merged].astype(np.float32)
-    return SCORE_LUT[obstacle_index, top_s].astype(np.int32) \
-        + SCORE_LUT[obstacle_index, top_m].astype(np.int32) * 2 \
-        + SCORE_LUT[obstacle_index, top_l].astype(np.int32) * 3 \
-        # + WIN_LUT[top_s | top_m | top_l] * 5
+    return SCORE_LUT[obstacle_index, merged]
 
 
 def position_values(beam: Beam, obstacle_index: int) -> np.ndarray:
@@ -258,7 +255,7 @@ def winning(beam: Beam, player: int) -> np.ndarray:
 def init_luts() -> np.ndarray[MaskArray]:
     global DECOMPOSITION_LUT, SCORE_LUT, WIN_LUT, BITCOUNT_LUT, LOG2_LUT
     DECOMPOSITION_LUT = np.empty(2 ** 16, dtype=object)
-    SCORE_LUT = np.empty((16, 2 ** 16), dtype=np.uint16)
+    SCORE_LUT = np.empty((16, 2 ** 16), dtype=np.float32)
     WIN_LUT = np.empty(2 ** 16, dtype=bool)
     BITCOUNT_LUT = np.empty(2 ** 16, dtype=np.uint8)
     LOG2_LUT = np.empty(2 ** 16, dtype=np.uint8)
@@ -290,7 +287,6 @@ def pattern_helper(mask: int, obstacle: int) -> tuple[int, bool]:
         if pattern & obstacle:
             continue
         overlap = pattern & mask
-        win_factor = 1 if overlap == pattern else 1
-        score += 1 << overlap.bit_count() * win_factor
+        score += HOSTILITY ** overlap.bit_count()
         is_win = is_win or overlap == pattern
     return score, is_win
