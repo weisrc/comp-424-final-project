@@ -6,7 +6,7 @@ import time
 from helpers import Move
 
 
-BEAM_WIDTH = 5000
+BEAM_WIDTH = 10000
 TEMPERATURE = 0.3
 ELITISM = 0.2
 DISCOUNT = 0.98
@@ -67,20 +67,22 @@ class StudentAgent(Agent):
             beam = next_beam(beam, obstacle, player, depth == 0)
             values = position_values(beam, obstacle_index)
 
-            np.add.at(acc, beam[:, ID], values * (DISCOUNT ** depth))
-            np.add.at(hits, beam[:, ID], 1)
-
             n = min(BEAM_WIDTH, len(beam))
             k = int(n * ELITISM)
             indices = np.arange(len(beam))
-            relative_values = values if player == US else -values
+            relative_values = values.copy() if player == US else -values
 
             elites = np.argpartition(relative_values, -k)[-k:]
-            relative_values[elites] = 0
+            relative_values[elites] = -np.inf
             p = softmax(relative_values, TEMPERATURE)
 
             randoms = np.random.choice(indices, n - k, True, p)
-            beam = beam[np.concatenate((elites, randoms))]
+            indices = np.concatenate((elites, randoms))
+            beam = beam[indices]
+            values = values[indices]
+
+            np.add.at(acc, beam[:, ID], values * (DISCOUNT ** depth))
+            np.add.at(hits, beam[:, ID], 1)
 
             win = winning(beam, US)
             lose = winning(beam, THEM)
@@ -170,7 +172,7 @@ def top_masks(beam: Beam, player: int) -> tuple[MaskArray, MaskArray, MaskArray]
 def player_value(beam: Beam, obstacle_index: int, player: int) -> np.ndarray:
     top_s, top_m, top_l = top_masks(beam, player)
     merged = top_s | top_m | top_l
-    return SCORE_LUT[obstacle_index, merged].astype(np.int32)
+    return SCORE_LUT[obstacle_index, merged].astype(np.float32)
     return SCORE_LUT[obstacle_index, top_s].astype(np.int32) \
         + SCORE_LUT[obstacle_index, top_m].astype(np.int32) * 2 \
         + SCORE_LUT[obstacle_index, top_l].astype(np.int32) * 3 \
