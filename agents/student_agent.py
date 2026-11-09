@@ -6,12 +6,20 @@ import time
 from helpers import Move
 
 
-BEAM_WIDTH = 10000
-STEP_MARGIN = 0.5
+BEAM_WIDTH = 5000
+TEMPERATURE = 0.3
+ELITISM = 0.2
+DISCOUNT = 0.98
+
+STEP_MARGIN = 0.2
 RESERVES = 3
 US = 0
 THEM = 4
 ID = 8
+
+PATTERNS = (0xf000, 0x0f00, 0x00f0, 0x000f,
+            0x8888, 0x4444, 0x2222, 0x1111,
+            0x8421, 0x1248)
 
 
 ID_MOVE_FLAG = 0x400
@@ -38,36 +46,59 @@ class StudentAgent(Agent):
         super().__init__()
         self.name = "StudentAgent"
         init_luts()
+        print("======================")
 
     def step(self, board: np.ndarray, reserves, us, them):
-        deadline = time.perf_counter() + 1 # STEP_TIME_LIMIT - STEP_MARGIN
+        deadline = time.perf_counter() + STEP_TIME_LIMIT - STEP_MARGIN
 
         obstacle = pack_board(board, SMALL, OBSTACLE)
+        obstacle_index = LOG2_LUT[obstacle]
         beam = pack_state(board, reserves, us, them)
 
-        tally = np.zeros(ID_LEN, dtype=np.int32)
+        print(position_values(beam, obstacle_index))
+
+        acc = np.zeros(ID_LEN)
+        hits = np.zeros(ID_LEN)
+
         player = US
         depth = 0
 
         while time.perf_counter() < deadline and len(beam) > 0:
             beam = next_beam(beam, obstacle, player, depth == 0)
-            beam, values = top_beam(beam, BEAM_WIDTH, player)
+            values = position_values(beam, obstacle_index)
+
+            np.add.at(acc, beam[:, ID], values * (DISCOUNT ** depth))
+            np.add.at(hits, beam[:, ID], 1)
+
+            n = min(BEAM_WIDTH, len(beam))
+            k = int(n * ELITISM)
+            indices = np.arange(len(beam))
+            relative_values = values if player == US else -values
+
+            elites = np.argpartition(relative_values, -k)[-k:]
+            relative_values[elites] = 0
+            p = softmax(relative_values, TEMPERATURE)
+
+            randoms = np.random.choice(indices, n - k, True, p)
+            beam = beam[np.concatenate((elites, randoms))]
 
             win = winning(beam, US)
             lose = winning(beam, THEM)
 
-            np.add.at(tally, beam[win, ID], 1)
-            np.add.at(tally, beam[lose, ID], -1)
-
-            before_len = len(beam)
             beam = beam[~win & ~lose]
-            print(before_len, "->", len(beam))
             player = 4 - player
             depth += 1
 
-        move = unpack_move(tally.argmax())
-        print("=============", move, tally.mean(), depth)
+        acc[hits == 0] = -np.inf
+        acc[hits > 0] /= hits[hits > 0]
+        move = unpack_move(acc.argmax())
+        print(move, acc.max(), depth)
         return move
+
+
+def softmax(x: np.ndarray, temperature: float) -> np.ndarray:
+    e_x = np.exp((x - np.max(x)) / temperature)
+    return e_x / e_x.sum()
 
 
 def pack_board(board: np.ndarray, size: int, player: int) -> Mask:
@@ -136,28 +167,19 @@ def top_masks(beam: Beam, player: int) -> tuple[MaskArray, MaskArray, MaskArray]
     return top_s, top_m, top_l
 
 
-def player_value(beam: Beam, player: int) -> np.ndarray:
+def player_value(beam: Beam, obstacle_index: int, player: int) -> np.ndarray:
     top_s, top_m, top_l = top_masks(beam, player)
-    return SCORE_LUT[top_s].astype(np.int32) \
-        + SCORE_LUT[top_m].astype(np.int32) * 2 \
-        + SCORE_LUT[top_l].astype(np.int32) * 3 \
-        + WIN_LUT[top_s | top_m | top_l] * 5
+    merged = top_s | top_m | top_l
+    return SCORE_LUT[obstacle_index, merged].astype(np.int32)
+    return SCORE_LUT[obstacle_index, top_s].astype(np.int32) \
+        + SCORE_LUT[obstacle_index, top_m].astype(np.int32) * 2 \
+        + SCORE_LUT[obstacle_index, top_l].astype(np.int32) * 3 \
+        # + WIN_LUT[top_s | top_m | top_l] * 5
 
 
-def position_values(beam: Beam) -> np.ndarray:
-    return player_value(beam, US) - player_value(beam, THEM)
-
-
-def top_beam(beam: Beam, n: int, player: int) -> tuple[Beam, np.ndarray]:
-    n = min(n, len(beam))
-    values = position_values(beam)
-
-    if player == US:
-        indices = np.argpartition(values, -n)[-n:]
-    else:
-        indices = np.argpartition(values, n - 1)[:n]
-
-    return beam[indices], values[indices]
+def position_values(beam: Beam, obstacle_index: int) -> np.ndarray:
+    return player_value(beam, obstacle_index, US) \
+        - player_value(beam, obstacle_index, THEM)
 
 
 def next_beam(beam: Beam, obstacle: Mask, player: int, set_ids: bool) -> Beam:
@@ -234,15 +256,16 @@ def winning(beam: Beam, player: int) -> np.ndarray:
 def init_luts() -> np.ndarray[MaskArray]:
     global DECOMPOSITION_LUT, SCORE_LUT, WIN_LUT, BITCOUNT_LUT, LOG2_LUT
     DECOMPOSITION_LUT = np.empty(2 ** 16, dtype=object)
-    SCORE_LUT = np.empty(2 ** 16, dtype=np.uint16)
+    SCORE_LUT = np.empty((16, 2 ** 16), dtype=np.uint16)
     WIN_LUT = np.empty(2 ** 16, dtype=bool)
     BITCOUNT_LUT = np.empty(2 ** 16, dtype=np.uint8)
     LOG2_LUT = np.empty(2 ** 16, dtype=np.uint8)
 
     for i in range(2 ** 16):
         DECOMPOSITION_LUT[i] = decomposition_helper(i)
-        SCORE_LUT[i] = score_helper(i)
-        WIN_LUT[i] = win_helper(i)
+        WIN_LUT[i] = pattern_helper(i, 0)[1]
+        for j in range(16):
+            SCORE_LUT[j, i] = pattern_helper(i, 1 << j)[0]
         BITCOUNT_LUT[i] = i.bit_count()
         LOG2_LUT[i] = 0 if i == 0 else i.bit_length() - 1
 
@@ -258,27 +281,14 @@ def decomposition_helper(mask: int) -> MaskArray:
     return mask_array
 
 
-def score_helper(mask: int) -> int:
-    return (1 << (0xf000 & mask).bit_count()) \
-        + (1 << (0x0f00 & mask).bit_count()) \
-        + (1 << (0x00f0 & mask).bit_count()) \
-        + (1 << (0x000f & mask).bit_count()) \
-        + (1 << (0x8888 & mask).bit_count()) \
-        + (1 << (0x4444 & mask).bit_count()) \
-        + (1 << (0x2222 & mask).bit_count()) \
-        + (1 << (0x1111 & mask).bit_count()) \
-        + (1 << (0x8421 & mask).bit_count()) \
-        + (1 << (0x1248 & mask).bit_count())
-
-
-def win_helper(mask: int) -> bool:
-    return (0xf000 & mask) == 0xf000 \
-        or (0x0f00 & mask) == 0x0f00 \
-        or (0x00f0 & mask) == 0x00f0 \
-        or (0x000f & mask) == 0x000f \
-        or (0x8888 & mask) == 0x8888 \
-        or (0x4444 & mask) == 0x4444 \
-        or (0x2222 & mask) == 0x2222 \
-        or (0x1111 & mask) == 0x1111 \
-        or (0x8421 & mask) == 0x8421 \
-        or (0x1248 & mask) == 0x1248
+def pattern_helper(mask: int, obstacle: int) -> tuple[int, bool]:
+    is_win = False
+    score = 0
+    for pattern in PATTERNS:
+        if pattern & obstacle:
+            continue
+        overlap = pattern & mask
+        win_factor = 1 if overlap == pattern else 1
+        score += 1 << overlap.bit_count() * win_factor
+        is_win = is_win or overlap == pattern
+    return score, is_win
