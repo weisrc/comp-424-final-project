@@ -24,11 +24,10 @@ WIN_LUT: list[bool] = []
 SCORE_LUT: list[tuple[float]] = []
 LOG2_LUT: list[int] = []
 
-TT_LEN = 1 << 22
-TT_COUNTER = 0
-TT_PLAYER, TT_STATE, TT_NEXT, TT_VALUE, TT_FLAG, TT_DEPTH, TT_GEN = 0, 1, 2, 3, 4, 5, 6
+
+TT_NEXT, TT_VALUE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3
 TT_LOWERBOUND, TT_EXACT, TT_UPPERBOUND = 0, 1, 2
-TT: list[tuple[int, int, float, int, int, int]] = []
+TT: dict[tuple[int, int], tuple[int, float, int, int]] = []
 
 
 @register_agent("student_agent")
@@ -36,12 +35,12 @@ class StudentAgent(Agent):
     def __init__(self):
         super().__init__()
         self.name = "StudentAgent"
-        init_tt()
         init_luts()
 
     def step(self, board: np.ndarray, reserves, us, them):
         try:
-            global TT_COUNTER
+            global TT
+            TT = {}
 
             state = pack_state(board, reserves, us, them)
             obstacle = pack_board(board, SMALL, OBSTACLE)
@@ -59,8 +58,6 @@ class StudentAgent(Agent):
                     print(
                         f"Depth {depth} took {time.perf_counter() - start:.3f}s")
                     break
-
-            TT_COUNTER += 1
 
             move = decode_move(state, next_state, US)
             print(value, move, depth - 1)
@@ -96,33 +93,6 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def tt_get(player: int, state: int) -> tuple[float, int] | None:
-    key = hash(state) & (TT_LEN - 1)
-    entry = TT[key]
-
-    if entry is None or entry[TT_STATE] != state \
-            or entry[TT_PLAYER] != player:
-        return None
-
-    return entry
-
-
-def tt_set(player: int, state: int, next_state: int, score: float, flag: int, depth: int):
-    key = hash(state) & (TT_LEN - 1)
-    existing = TT[key]
-
-    if existing is not None and existing[TT_GEN] == TT_COUNTER and existing[TT_DEPTH] > depth:
-        return
-
-    TT[key] = (player, state, next_state, score, flag, depth, TT_COUNTER)
-
-
-def init_tt():
-    global TT, TT_COUNTER
-    TT = [None] * TT_LEN
-    TT_COUNTER = 0
-
-
 def negamax(deadline: float, state: int, value: float, obstacle: int, player: int,
             alpha: float, beta: float, depth: int) -> tuple[float, int]:
 
@@ -132,11 +102,11 @@ def negamax(deadline: float, state: int, value: float, obstacle: int, player: in
     previous_alpha = alpha
     hint = None
 
-    tt_entry = tt_get(player, state)
+    tt_entry = TT.get((player, state))
     if tt_entry:
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
-        if tt_entry[TT_GEN] == TT_COUNTER and tt_entry[TT_DEPTH] >= depth:
+        if tt_entry[TT_DEPTH] >= depth:
             if tt_flag == TT_EXACT \
                     or tt_flag == TT_LOWERBOUND and tt_value >= beta \
                     or tt_flag == TT_UPPERBOUND and tt_value <= alpha:
@@ -181,7 +151,9 @@ def negamax(deadline: float, state: int, value: float, obstacle: int, player: in
     else:
         tt_flag = TT_EXACT
 
-    tt_set(player, state, best_state, best_value, tt_flag, depth)
+    existing = TT.get((player, state))
+    if existing is None or existing[TT_DEPTH] < depth:
+        TT[(player, state)] = (best_state, best_value, tt_flag, depth)
 
     return best_state, best_value
 
