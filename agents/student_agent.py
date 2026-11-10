@@ -127,13 +127,14 @@ def negamax(deadline: float, state: int, value: float, obstacle: int, player: in
     hint = None
 
     tt_entry = tt_get(player, state)
-    if tt_entry and tt_entry[TT_GEN] == TT_COUNTER and tt_entry[TT_DEPTH] >= depth:
+    if tt_entry:
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
-        if tt_flag == TT_EXACT \
-                or tt_flag == TT_LOWERBOUND and tt_value >= beta \
-                or tt_flag == TT_UPPERBOUND and tt_value <= alpha:
-            return tt_entry[TT_NEXT], tt_value
+        if tt_entry[TT_GEN] == TT_COUNTER and tt_entry[TT_DEPTH] >= depth:
+            if tt_flag == TT_EXACT \
+                    or tt_flag == TT_LOWERBOUND and tt_value >= beta \
+                    or tt_flag == TT_UPPERBOUND and tt_value <= alpha:
+                return tt_entry[TT_NEXT], tt_value
         if tt_flag != TT_UPPERBOUND:
             hint = (tt_entry[TT_NEXT], tt_value)
 
