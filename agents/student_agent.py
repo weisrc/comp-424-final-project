@@ -9,7 +9,7 @@ from helpers import Move
 
 HOSTILITY = 3.0
 
-S, M, L, RS, RM, RL = 0, 16, 32, 48, 50, 52
+S, M, L, RS, RM, RL, SIDE = 0, 16, 32, 48, 50, 52, 54
 US, THEM = 0, 64
 US_S, US_M, US_L, US_RS = US + S, US + M, US + L, US + RS
 THEM_S, THEM_M, THEM_L, THEM_RS = THEM + S, THEM + M, THEM + L, THEM + RS
@@ -18,11 +18,18 @@ PATTERNS = (0xf000, 0x0f00, 0x00f0, 0x000f,
             0x8421, 0x1248)
 
 BOARD_MASK = 0xffff
+INFINITY = float("inf")
 
 DECOMPOSITION_LUT: list[list[int]] = []
 WIN_LUT: list[bool] = []
 SCORE_LUT: list[tuple[float]] = []
 LOG2_LUT: list[int] = []
+
+TT_LEN = 1 << 20
+TT_COUNTER = 0
+TT_PLAYER, TT_STATE, TT_NEXT, TT_VALUE, TT_FLAG, TT_DEPTH, TT_GEN = 0, 1, 2, 3, 4, 5, 6
+TT_LOWERBOUND, TT_EXACT, TT_UPPERBOUND = 0, 1, 2
+TT: list[tuple[int, int, float, int, int, int]] = []
 
 
 @register_agent("student_agent")
@@ -30,25 +37,31 @@ class StudentAgent(Agent):
     def __init__(self):
         super().__init__()
         self.name = "StudentAgent"
+        init_tt()
         init_luts()
 
     def step(self, board: np.ndarray, reserves, us, them):
+        global TT_COUNTER
         try:
             state = pack_state(board, reserves, us, them)
             obstacle = pack_board(board, SMALL, OBSTACLE)
 
-            start = time.perf_counter()
-            deadline = start + STEP_TIME_LIMIT - 0.1
+            deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
 
-            alpha = float("-inf")
-            beta = float("inf")
-            value = evaluate(state, LOG2_LUT[obstacle], US)
+            for depth in range(1, MAX_PLIES):
+                try:
+                    alpha = float("-inf")
+                    beta = float("inf")
+                    value = evaluate(state, LOG2_LUT[obstacle], US)
+                    next_state, value = negamax(deadline, state, value, obstacle,
+                                                US, alpha, beta, depth)
+                except TimeoutError:
+                    break
 
-            next_state, value = negamax(
-                state, value, obstacle, US, alpha, beta, 5)
+            TT_COUNTER += 1
 
             move = decode_move(state, next_state, US)
-            print(value, move)
+            print(value, move, depth)
             return move
 
         except Exception as e:
@@ -82,18 +95,62 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def negamax(state: int, value: float, obstacle: int, player: int,
+def tt_get(player: int, state: int) -> tuple[float, int] | None:
+    key = hash(state) & (TT_LEN - 1)
+    entry = TT[key]
+
+    if entry is None or entry[TT_STATE] != state \
+            or entry[TT_PLAYER] != player:
+        return None
+
+    return entry
+
+
+def tt_set(player: int, state: int, next_state: int, score: float, flag: int, depth: int):
+    key = hash(state) & (TT_LEN - 1)
+    existing = TT[key]
+
+    if existing is not None and existing[TT_GEN] == TT_COUNTER and existing[TT_DEPTH] > depth:
+        return
+
+    TT[key] = (player, state, next_state, score, flag, depth, TT_COUNTER)
+
+
+def init_tt():
+    global TT, TT_COUNTER
+    TT = [None] * TT_LEN
+    TT_COUNTER = 0
+
+
+def negamax(deadline: float, state: int, value: float, obstacle: int, player: int,
             alpha: float, beta: float, depth: int) -> tuple[float, int]:
+
+    if time.perf_counter() > deadline:
+        raise TimeoutError()
+
+    previous_alpha = alpha
+    hint = None
+
+    tt_entry = tt_get(player, state)
+    if tt_entry and tt_entry[TT_GEN] == TT_COUNTER and tt_entry[TT_DEPTH] >= depth:
+        tt_value = tt_entry[TT_VALUE]
+        tt_flag = tt_entry[TT_FLAG]
+        if tt_flag == TT_EXACT \
+                or tt_flag == TT_LOWERBOUND and tt_value >= beta \
+                or tt_flag == TT_UPPERBOUND and tt_value <= alpha:
+            return tt_entry[TT_NEXT], tt_value
+        if tt_flag != TT_UPPERBOUND:
+            hint = (tt_entry[TT_NEXT], tt_value)
 
     if math.isinf(value) or depth == 0:
         return state, value
 
     opponent = THEM - player
     best_state = None
-    best_value = float("-inf")
+    best_value = -INFINITY
 
-    for test_state, h_value in successors(state, obstacle, player):
-        _, test_value = negamax(test_state, -h_value, obstacle, opponent,
+    for test_state, h_value in reversed(successors(hint, state, obstacle, player)):
+        _, test_value = negamax(deadline, test_state, -h_value, obstacle, opponent,
                                 -beta, -alpha, depth - 1)
         test_value = -test_value
 
@@ -104,6 +161,15 @@ def negamax(state: int, value: float, obstacle: int, player: int,
         alpha = max(alpha, best_value)
         if alpha >= beta:
             break
+
+    if best_value <= previous_alpha:
+        tt_flag = TT_UPPERBOUND
+    elif best_value >= beta:
+        tt_flag = TT_LOWERBOUND
+    else:
+        tt_flag = TT_EXACT
+
+    tt_set(player, state, best_state, best_value, tt_flag, depth)
 
     return best_state, best_value
 
@@ -129,7 +195,8 @@ def evaluate(state: int, obstacle_i: int, player: int) -> float:
     return SCORE_LUT[ps | pm | pl][obstacle_i] - SCORE_LUT[os | om | ol][obstacle_i]
 
 
-def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]]:
+def successors(hint: tuple[int, float], state: int,
+               obstacle: int, player: int) -> list[tuple[int, float]]:
     obstacle_i = LOG2_LUT[obstacle]
     ps, pm, pl = board_masks(state, player)
     os, om, ol = board_masks(state, THEM - player)
@@ -142,6 +209,9 @@ def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]
     free_s = ~covered & BOARD_MASK
 
     out = []
+    hint_state = None
+    if hint is not None:
+        hint_state = hint[0]
 
     if ALLOW_MOVES:
         top_l = pl
@@ -149,39 +219,47 @@ def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]
         top_s = ps & ~pl & ~ol & ~pm & ~om
 
         lift_l, lift_m, lift_s = [], [], []
-        expand(lift_l, state, top_l, player, L, obstacle_i, False)
-        expand(lift_m, state, top_m, player, M, obstacle_i, False)
-        expand(lift_s, state, top_s, player, S, obstacle_i, False)
+        expand(lift_l, state, top_l, player, L, obstacle_i, False, None)
+        expand(lift_m, state, top_m, player, M, obstacle_i, False, None)
+        expand(lift_s, state, top_s, player, S, obstacle_i, False, None)
 
         for s in lift_l:
-            expand(out, s[0], free_l, player, L, obstacle_i, True)
+            expand(out, s[0], free_l, player, L, obstacle_i, True, hint_state)
         for s in lift_m:
-            expand(out, s[0], free_m, player, M, obstacle_i, True)
+            expand(out, s[0], free_m, player, M, obstacle_i, True, hint_state)
         for s in lift_s:
-            expand(out, s[0], free_s, player, S, obstacle_i, True)
+            expand(out, s[0], free_s, player, S, obstacle_i, True, hint_state)
 
     if state >> (player + RS) & 0b11:
         new_state = state - (1 << (player + RS))
-        expand(out, new_state, free_s, player, S, obstacle_i, True)
+        expand(out, new_state, free_s, player, S, obstacle_i, True, hint_state)
 
     if state >> (player + RM) & 0b11:
         new_state = state - (1 << (player + RM))
-        expand(out, new_state, free_m, player, M, obstacle_i, True)
+        expand(out, new_state, free_m, player, M, obstacle_i, True, hint_state)
 
     if state >> (player + RL) & 0b11:
         new_state = state - (1 << (player + RL))
-        expand(out, new_state, free_l, player, L, obstacle_i, True)
+        expand(out, new_state, free_l, player, L, obstacle_i, True, hint_state)
 
-    out.sort(key=lambda x: x[1], reverse=True)
+    out.sort(key=lambda x: x[1])
+
+    if hint is not None:
+        out.append(hint)
+
     return out
 
 
 def expand(successors: list[int], state: int, mask: int,
-           player: int, size: int,
-           obstacle_i: int, allow_terminal: bool):
+           player: int, size: int, obstacle_i: int,
+           allow_terminal: bool, ignore_state: int | None):
     offset = player + size
     for bit in DECOMPOSITION_LUT[mask]:
         new_state = state ^ (bit << offset)
+
+        if new_state == ignore_state:
+            continue
+
         value = evaluate(new_state, obstacle_i, player)
         if allow_terminal or math.isfinite(value):
             successors.append((new_state, value))
