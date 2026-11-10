@@ -3,6 +3,7 @@ from store import register_agent
 from constants import *
 import numpy as np
 import time
+import math
 from helpers import Move
 
 
@@ -41,19 +42,12 @@ class StudentAgent(Agent):
 
             alpha = float("-inf")
             beta = float("inf")
-            value = float("-inf")
-            next = None
+            value = evaluate(state, LOG2_LUT[obstacle], US)
 
-            for s in successors(state, obstacle, US):
-                new_value = min_value(s, obstacle, THEM, alpha, beta, 4)
-                if new_value > value:
-                    value = new_value
-                    next = s
-                alpha = max(alpha, value)
-                if alpha >= beta:
-                    break
+            next_state, value = negamax(
+                state, value, obstacle, US, alpha, beta, 5)
 
-            move = decode_move(state, next, US)
+            move = decode_move(state, next_state, US)
             print(value, move)
             return move
 
@@ -88,49 +82,55 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def min_value(state: int, obstacle: int, player: int, alpha: float, beta: float, depth: int) -> float:
-    opp = THEM - player
-    if is_win(state, opp):
+def negamax(state: int, value: float, obstacle: int, player: int,
+            alpha: float, beta: float, depth: int) -> tuple[float, int]:
+
+    if math.isinf(value) or depth == 0:
+        return state, value
+
+    opponent = THEM - player
+    best_state = None
+    best_value = float("-inf")
+
+    for test_state, h_value in successors(state, obstacle, player):
+        _, test_value = negamax(test_state, -h_value, obstacle, opponent,
+                                -beta, -alpha, depth - 1)
+        test_value = -test_value
+
+        if test_value > best_value or best_state is None:
+            best_state = test_state
+            best_value = test_value
+
+        alpha = max(alpha, best_value)
+        if alpha >= beta:
+            break
+
+    return best_state, best_value
+
+
+def evaluate(state: int, obstacle_i: int, player: int) -> float:
+    ps, pm, pl = board_masks(state, player)
+    os, om, ol = board_masks(state, THEM - player)
+
+    p_top = pl
+    p_top |= pm & ~pl & ~ol
+    p_top |= ps & ~pl & ~ol & ~pm & ~om
+
+    if WIN_LUT[p_top]:
         return float("inf")
 
-    if depth <= 0:
-        return evaluate(state, obstacle)
+    o_top = ol
+    o_top |= om & ~pl & ~ol
+    o_top |= os & ~pl & ~ol & ~pm & ~om
 
-    value = float("inf")
-    for s in successors(state, obstacle, player):
-        value = min(value, max_value(s, obstacle, opp, alpha, beta, depth - 1))
-        beta = min(beta, value)
-        if alpha >= beta:
-            break
-    return value
-
-
-def max_value(state: int, obstacle: int, player: int, alpha: float, beta: float, depth: int) -> float:
-    opp = THEM - player
-    if is_win(state, opp):
+    if WIN_LUT[o_top]:
         return float("-inf")
 
-    if depth <= 0:
-        return evaluate(state, obstacle)
-
-    value = float("-inf")
-    for s in successors(state, obstacle, player):
-        value = max(value, min_value(s, obstacle, opp, alpha, beta, depth - 1))
-        alpha = max(alpha, value)
-        if alpha >= beta:
-            break
-    return value
-
-
-def evaluate(state: int, obstacle: int) -> float:
-    ps, pm, pl = board_masks(state, US)
-    os, om, ol = board_masks(state, THEM)
-
-    obstacle_i = LOG2_LUT[obstacle]
     return SCORE_LUT[ps | pm | pl][obstacle_i] - SCORE_LUT[os | om | ol][obstacle_i]
 
 
-def successors(state: int, obstacle: int, player: int) -> list[int]:
+def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]]:
+    obstacle_i = LOG2_LUT[obstacle]
     ps, pm, pl = board_masks(state, player)
     os, om, ol = board_masks(state, THEM - player)
 
@@ -149,51 +149,42 @@ def successors(state: int, obstacle: int, player: int) -> list[int]:
         top_s = ps & ~pl & ~ol & ~pm & ~om
 
         lift_l, lift_m, lift_s = [], [], []
-        xor(lift_l, state, top_l, player + L)
-        xor(lift_m, state, top_m, player + M)
-        xor(lift_s, state, top_s, player + S)
-
-        opponent = THEM - player
-        lift_l = [s for s in lift_l if not is_win(s, opponent)]
-        lift_m = [s for s in lift_m if not is_win(s, opponent)]
+        expand(lift_l, state, top_l, player, L, obstacle_i, False)
+        expand(lift_m, state, top_m, player, M, obstacle_i, False)
+        expand(lift_s, state, top_s, player, S, obstacle_i, False)
 
         for s in lift_l:
-            xor(out, s, free_l, player + L)
+            expand(out, s[0], free_l, player, L, obstacle_i, True)
         for s in lift_m:
-            xor(out, s, free_m, player + M)
+            expand(out, s[0], free_m, player, M, obstacle_i, True)
         for s in lift_s:
-            xor(out, s, free_s, player + S)
+            expand(out, s[0], free_s, player, S, obstacle_i, True)
 
     if state >> (player + RS) & 0b11:
         new_state = state - (1 << (player + RS))
-        xor(out, new_state, free_s, player + S)
+        expand(out, new_state, free_s, player, S, obstacle_i, True)
 
     if state >> (player + RM) & 0b11:
         new_state = state - (1 << (player + RM))
-        xor(out, new_state, free_m, player + M)
+        expand(out, new_state, free_m, player, M, obstacle_i, True)
 
     if state >> (player + RL) & 0b11:
         new_state = state - (1 << (player + RL))
-        xor(out, new_state, free_l, player + L)
+        expand(out, new_state, free_l, player, L, obstacle_i, True)
 
+    out.sort(key=lambda x: x[1], reverse=True)
     return out
 
 
-def is_win(state: int, player: int) -> bool:
-    ps, pm, pl = board_masks(state, player)
-    _, om, ol = board_masks(state, THEM - player)
-
-    top_l = pl
-    top_m = pm & ~pl & ~ol
-    top_s = ps & ~pl & ~ol & ~pm & ~om
-
-    return WIN_LUT[top_l | top_m | top_s]
-
-
-def xor(successors: list[int], state: int, mask: int, offset: int):
+def expand(successors: list[int], state: int, mask: int,
+           player: int, size: int,
+           obstacle_i: int, allow_terminal: bool):
+    offset = player + size
     for bit in DECOMPOSITION_LUT[mask]:
         new_state = state ^ (bit << offset)
-        successors.append(new_state)
+        value = evaluate(new_state, obstacle_i, player)
+        if allow_terminal or math.isfinite(value):
+            successors.append((new_state, value))
 
 
 def free_masks(state: int, obstacle: int) -> tuple[int, int, int]:
