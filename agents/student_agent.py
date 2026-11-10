@@ -42,31 +42,26 @@ class StudentAgent(Agent):
 
     def step(self, board: np.ndarray, reserves, us, them):
         global TT_COUNTER
-        try:
-            state = pack_state(board, reserves, us, them)
-            obstacle = pack_board(board, SMALL, OBSTACLE)
 
-            deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
+        state = pack_state(board, reserves, us, them)
+        obstacle = pack_board(board, SMALL, OBSTACLE)
+        deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
 
-            for depth in range(1, MAX_PLIES):
-                try:
-                    alpha = float("-inf")
-                    beta = float("inf")
-                    value = evaluate(state, LOG2_LUT[obstacle], US)
-                    next_state, value = negamax(deadline, state, value, obstacle,
-                                                US, alpha, beta, depth)
-                except TimeoutError:
-                    break
+        for depth in range(1, MAX_PLIES):
+            try:
+                alpha = float("-inf")
+                beta = float("inf")
+                value = evaluate(state, LOG2_LUT[obstacle], US)
+                next_state, value = negamax(deadline, state, value, obstacle,
+                                            US, alpha, beta, depth)
+            except TimeoutError:
+                break
 
-            TT_COUNTER += 1
+        TT_COUNTER += 1
 
-            move = decode_move(state, next_state, US)
-            print(value, move, depth)
-            return move
-
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
+        move = decode_move(state, next_state, US)
+        print(value, move, depth)
+        return move
 
 
 def decode_move(state: int, next: int, player: int) -> Move:
