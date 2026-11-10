@@ -3,14 +3,15 @@ from store import register_agent
 from constants import *
 import numpy as np
 import time
+from helpers import Move
 
 
 HOSTILITY = 3.0
 
-S, M, L, R = 0, 16, 32, 48
+S, M, L, RS, RM, RL = 0, 16, 32, 48, 50, 52
 US, THEM = 0, 64
-US_S, US_M, US_L, US_R = US + S, US + M, US + L, US + R
-THEM_S, THEM_M, THEM_L, THEM_R = THEM + S, THEM + M, THEM + L, THEM + R
+US_S, US_M, US_L, US_RS = US + S, US + M, US + L, US + RS
+THEM_S, THEM_M, THEM_L, THEM_RS = THEM + S, THEM + M, THEM + L, THEM + RS
 PATTERNS = (0xf000, 0x0f00, 0x00f0, 0x000f,
             0x8888, 0x4444, 0x2222, 0x1111,
             0x8421, 0x1248)
@@ -20,6 +21,7 @@ BOARD_MASK = 0xffff
 DECOMPOSITION_LUT: list[list[int]] = []
 WIN_LUT: list[bool] = []
 SCORE_LUT: list[tuple[float]] = []
+LOG2_LUT: list[int] = []
 
 
 @register_agent("student_agent")
@@ -36,17 +38,96 @@ class StudentAgent(Agent):
 
             start = time.perf_counter()
             deadline = start + STEP_TIME_LIMIT - 0.1
-            counter = 0
 
-            while time.perf_counter() < deadline:
-                successors(state, obstacle, US)
-                counter += 1
+            alpha = float("-inf")
+            beta = float("inf")
+            value = float("-inf")
+            next = None
 
-            print("counter", counter)
+            for s in successors(state, obstacle, US):
+                new_value = min_value(s, obstacle, THEM, alpha, beta, 4)
+                if new_value > value:
+                    value = new_value
+                    next = s
+                alpha = max(alpha, value)
+                if alpha >= beta:
+                    break
+
+            move = decode_move(state, next, US)
+            print(value, move)
+            return move
 
         except Exception as e:
             import traceback
             traceback.print_exc()
+
+
+def decode_move(state: int, next: int, player: int) -> Move:
+    removed_s, removed_m, removed_l = board_masks(state & ~next, player)
+    added_s, added_m, added_l = board_masks(next & ~state, player)
+
+    removed = removed_s | removed_m | removed_l
+    added = added_s | added_m | added_l
+
+    if added_s:
+        size = SMALL
+    elif added_m:
+        size = MEDIUM
+    elif added_l:
+        size = LARGE
+
+    src = LOG2_LUT[removed]
+    dst = LOG2_LUT[added]
+
+    if src == -1:
+        src = None
+    else:
+        src = (src // BOARD_SIZE, src % BOARD_SIZE)
+    dst = (dst // BOARD_SIZE, dst % BOARD_SIZE)
+
+    return Move(src, dst, size)
+
+
+def min_value(state: int, obstacle: int, player: int, alpha: float, beta: float, depth: int) -> float:
+    opp = THEM - player
+    if is_win(state, opp):
+        return float("inf")
+
+    if depth <= 0:
+        return evaluate(state, obstacle)
+
+    value = float("inf")
+    for s in successors(state, obstacle, player):
+        value = min(value, max_value(s, obstacle, opp, alpha, beta, depth - 1))
+        beta = min(beta, value)
+        if alpha >= beta:
+            break
+    return value
+
+
+def max_value(state: int, obstacle: int, player: int, alpha: float, beta: float, depth: int) -> float:
+    opp = THEM - player
+    if is_win(state, opp):
+        return float("-inf")
+
+    if depth <= 0:
+        return evaluate(state, obstacle)
+
+    value = float("-inf")
+    for s in successors(state, obstacle, player):
+        value = max(value, min_value(s, obstacle, opp, alpha, beta, depth - 1))
+        alpha = max(alpha, value)
+        if alpha >= beta:
+            break
+    return value
+
+
+def evaluate(state: int, obstacle: int) -> float:
+    ps, pm, pl = board_masks(state, US)
+    os, om, ol = board_masks(state, THEM)
+
+    obstacle_i = LOG2_LUT[obstacle]
+    return SCORE_LUT[ps | pm | pl][obstacle_i] - SCORE_LUT[os | om | ol][obstacle_i]
 
 
 def successors(state: int, obstacle: int, player: int) -> list[int]:
@@ -60,7 +141,7 @@ def successors(state: int, obstacle: int, player: int) -> list[int]:
     covered |= ps | os
     free_s = ~covered & BOARD_MASK
 
-    successors = []
+    out = []
 
     if ALLOW_MOVES:
         top_l = pl
@@ -77,30 +158,36 @@ def successors(state: int, obstacle: int, player: int) -> list[int]:
         lift_m = [s for s in lift_m if not is_win(s, opponent)]
 
         for s in lift_l:
-            xor(successors, s, free_l, player + L)
+            xor(out, s, free_l, player + L)
         for s in lift_m:
-            xor(successors, s, free_m, player + M)
+            xor(out, s, free_m, player + M)
         for s in lift_s:
-            xor(successors, s, free_s, player + S)
+            xor(out, s, free_s, player + S)
 
-    if state >> (player + R) & 0x11:
-        new_state = state - (1 << (player + R))
-        xor(successors, new_state, free_s, player + S)
+    if state >> (player + RS) & 0b11:
+        new_state = state - (1 << (player + RS))
+        xor(out, new_state, free_s, player + S)
 
-    if state >> (player + R) & 0x1100:
-        new_state = state - (1 << (player + R + 2))
-        xor(successors, new_state, free_m, player + M)
+    if state >> (player + RM) & 0b11:
+        new_state = state - (1 << (player + RM))
+        xor(out, new_state, free_m, player + M)
 
-    if state >> (player + R) & 0x110000:
-        new_state = state - (1 << (player + R + 4))
-        xor(successors, new_state, free_l, player + L)
+    if state >> (player + RL) & 0b11:
+        new_state = state - (1 << (player + RL))
+        xor(out, new_state, free_l, player + L)
 
-    return successors
+    return out
 
 
 def is_win(state: int, player: int) -> bool:
     ps, pm, pl = board_masks(state, player)
-    return WIN_LUT[ps | pm | pl]
+    _, om, ol = board_masks(state, THEM - player)
+
+    top_l = pl
+    top_m = pm & ~pl & ~ol
+    top_s = ps & ~pl & ~ol & ~pm & ~om
+
+    return WIN_LUT[top_l | top_m | top_s]
 
 
 def xor(successors: list[int], state: int, mask: int, offset: int):
@@ -126,29 +213,29 @@ def board_masks(state: int, player: int) -> tuple[int, int, int]:
 
 
 def pack_state(board: np.ndarray, reserves: np.ndarray, us: int, them: int) -> int:
-    return (pack_board(board, SMALL, us) << (US + S)
-            | pack_board(board, MEDIUM, us) << (US + M)
-            | pack_board(board, LARGE, us) << (US + L)
-            | pack_reserves(reserves, us) << (US + R)
-            | pack_board(board, SMALL, them) << (THEM + S)
-            | pack_board(board, MEDIUM, them) << (THEM + M)
-            | pack_board(board, LARGE, them) << (THEM + L)
-            | pack_reserves(reserves, them) << (THEM + R))
+    return (pack_board(board, SMALL, us) << US_S
+            | pack_board(board, MEDIUM, us) << US_M
+            | pack_board(board, LARGE, us) << US_L
+            | pack_reserves(reserves, us) << US_RS
+            | pack_board(board, SMALL, them) << THEM_S
+            | pack_board(board, MEDIUM, them) << THEM_M
+            | pack_board(board, LARGE, them) << THEM_L
+            | pack_reserves(reserves, them) << THEM_RS)
 
 
 def pack_reserves(reserves: np.ndarray, player: int) -> int:
-    return (reserves[player, SMALL] << 0
-            | reserves[player, MEDIUM] << 2
-            | reserves[player, LARGE] << 4)
+    return int(reserves[player, SMALL] << 0
+               | reserves[player, MEDIUM] << 2
+               | reserves[player, LARGE] << 4)
 
 
 def pack_board(board: np.ndarray, size: int, player: int) -> int:
     out = 0
     for y in range(BOARD_SIZE):
         for x in range(BOARD_SIZE):
-            offset = y * BOARD_SIZE + x
-            bit = board[y, x, size] == player
-            out |= bit << offset
+            if board[y, x, size] == player:
+                offset = y * BOARD_SIZE + x
+                out |= 1 << offset
     return out
 
 
@@ -157,6 +244,7 @@ def init_luts():
         DECOMPOSITION_LUT.append(decomposition_lut_helper(i))
         WIN_LUT.append(win_lut_helper(i))
         SCORE_LUT.append(tuple(score_lut_helper(i, 1 << j) for j in range(16)))
+        LOG2_LUT.append(i.bit_length() - 1 if i else -1)
 
 
 def decomposition_lut_helper(x: int) -> list[int]:
