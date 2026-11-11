@@ -12,7 +12,7 @@ def benchmark_successors():
 
     start = time.perf_counter()
     for obstacle, bundle in {2: TEST_STATES_2, 32: TEST_STATES_32}.items():
-        for _ in range(1000):
+        for _ in range(100):
             for state in bundle:
                 count += len(order(successors(state, obstacle, US)))
                 count += len(order(successors(state, obstacle, THEM)))
