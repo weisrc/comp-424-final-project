@@ -4,6 +4,7 @@ from constants import *
 import numpy as np
 import time
 from helpers import Move
+from typing import Generator
 
 
 HOSTILITY = 3.0
@@ -20,11 +21,11 @@ BOARD_MASK = 0xffff
 INF = float("inf")
 
 DECOMPOSITION_LUT: list[list[int]] = []
-SCORE_LUT: list[tuple[float]] = []
+SCORE_LUT: list[list[float]] = []
 LOG2_LUT: list[int] = []
 
 
-TT_NEXT, TT_VALUE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3
+TT_NEXT, TT_VALUE, TT_SCORE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3, 4
 TT_LOWERBOUND, TT_EXACT, TT_UPPERBOUND = 0, 1, 2
 
 
@@ -46,9 +47,9 @@ class StudentAgent(Agent):
                 try:
                     alpha = float("-inf")
                     beta = float("inf")
-                    value = evaluate(state, LOG2_LUT[obstacle], US)
+                    score = evaluate(state, LOG2_LUT[obstacle], US)
                     next_state, value = negamax(table, deadline,
-                                                state, value,
+                                                state, score,
                                                 obstacle, US,
                                                 alpha, beta, depth)
                 except TimeoutError:
@@ -88,8 +89,12 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
+def order(pairs: Generator[tuple[int, float], None, None]) -> list[tuple[int, float]]:
+    return sorted(pairs, key=lambda pair: pair[1])
+
+
 def negamax(table: dict, deadline: float,
-            state: int, value: float,
+            state: int, score: float,
             obstacle: int, player: int,
             alpha: float, beta: float, depth: int) -> tuple[float, int]:
 
@@ -104,28 +109,29 @@ def negamax(table: dict, deadline: float,
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
         if tt_entry[TT_DEPTH] >= depth:
-            if tt_flag == TT_EXACT \
-                    or tt_flag == TT_LOWERBOUND and tt_value >= beta \
-                    or tt_flag == TT_UPPERBOUND and tt_value <= alpha:
+            if (tt_flag == TT_EXACT
+                    or tt_flag == TT_LOWERBOUND and tt_value >= beta
+                    or tt_flag == TT_UPPERBOUND and tt_value <= alpha):
                 return tt_entry[TT_NEXT], tt_value
         if tt_flag != TT_UPPERBOUND:
-            hint = (tt_entry[TT_NEXT], tt_value)
+            hint = (tt_entry[TT_NEXT], tt_entry[TT_SCORE])
 
-    if value == INF or value == -INF or depth == 0:
-        return state, value
+    if score == INF or score == -INF or depth == 0:
+        return state, score
 
     opponent = THEM - player
     best_state = None
+    best_score = None
     best_value = -INF
 
-    pairs = successors(state, obstacle, player)
+    pairs = order(successors(state, obstacle, player))
 
     if hint is not None:
         pairs.append(hint)
 
-    for test_state, h_value in reversed(pairs):
+    for test_state, test_score in reversed(pairs):
         _, test_value = negamax(table, deadline,
-                                test_state, -h_value,
+                                test_state, -test_score,
                                 obstacle, opponent,
                                 -beta, -alpha, depth - 1)
         test_value = -test_value
@@ -133,6 +139,7 @@ def negamax(table: dict, deadline: float,
         if test_value > best_value or best_state is None:
             best_state = test_state
             best_value = test_value
+            best_score = test_score
 
         alpha = max(alpha, best_value)
         if alpha >= beta:
@@ -147,7 +154,8 @@ def negamax(table: dict, deadline: float,
 
     existing = table.get((player, state))
     if existing is None or existing[TT_DEPTH] < depth:
-        table[(player, state)] = (best_state, best_value, tt_flag, depth)
+        table[(player, state)] = (best_state, best_value,
+                                  best_score, tt_flag, depth)
 
     return best_state, best_value
 
@@ -165,7 +173,7 @@ def evaluate(state: int, obstacle_i: int, player: int) -> float:
     return SCORE_LUT[top_p][obstacle_i] - SCORE_LUT[top_o][obstacle_i]
 
 
-def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]]:
+def successors(state: int, obstacle: int, player: int):
     obstacle_i = LOG2_LUT[obstacle]
     ps, pm, pl = board_masks(state, player)
     os, om, ol = board_masks(state, THEM - player)
@@ -182,8 +190,6 @@ def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]
     top_p = pl | pm & not_l | ps & not_lm
     top_o = ol | om & not_l | os & not_lm
 
-    out = []
-
     for size, reserve_offset, free_mask, top_mask in (
         (L, RL, free_l, pl),
         (M, RM, free_m, pm & not_l),
@@ -196,31 +202,26 @@ def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]
                                       player, size, obstacle_i)
 
             for lift_s, lift_top_p, lift_top_o in lift_states:
-                expand_drop(out, lift_s, free_mask, board_offset,
-                            lift_top_p, lift_top_o, obstacle_i)
+                yield from expand_drop(lift_s, free_mask, board_offset,
+                                       lift_top_p, lift_top_o, obstacle_i)
 
         reserve_offset += player
         if state >> reserve_offset & 0b11:
             new_state = state - (1 << reserve_offset)
-            expand_drop(out, new_state, free_mask,
-                        board_offset, top_p, top_o, obstacle_i)
-
-    out.sort(key=lambda x: x[1])
-
-    return out
+            yield from expand_drop(new_state, free_mask,
+                                   board_offset, top_p, top_o, obstacle_i)
 
 
-def expand_drop(out: list[int], state: int, mask: int,
+def expand_drop(state: int, mask: int,
                 offset: int, top_p: int, top_o: int, obstacle_i: int):
     for part in DECOMPOSITION_LUT[mask]:
-        value = (SCORE_LUT[top_p | part][obstacle_i]
+        score = (SCORE_LUT[top_p | part][obstacle_i]
                  - SCORE_LUT[top_o & ~part][obstacle_i])
-        out.append((state ^ (part << offset), value))
+        yield state ^ (part << offset), score
 
 
 def expand_lift(state: int, mask: int,
                 player: int, size: int, obstacle_i: int):
-    out = []
 
     offset = player + size
     for part in DECOMPOSITION_LUT[mask]:
@@ -234,13 +235,11 @@ def expand_lift(state: int, mask: int,
         top_p = pl | pm & not_l | ps & not_lm
         top_o = ol | om & not_l | os & not_lm
 
-        value = (SCORE_LUT[top_p][obstacle_i]
+        score = (SCORE_LUT[top_p][obstacle_i]
                  - SCORE_LUT[top_o][obstacle_i])
 
-        if value != INF and value != -INF:
-            out.append((new_state, top_p, top_o))
-
-    return out
+        if score != INF and score != -INF:
+            yield new_state, top_p, top_o
 
 
 def board_masks(state: int, player: int) -> tuple[int, int, int]:
@@ -279,7 +278,7 @@ def pack_board(board: np.ndarray, size: int, player: int) -> int:
 def init_luts():
     for i in range(1 << 16):
         DECOMPOSITION_LUT.append(decomposition_lut_helper(i))
-        SCORE_LUT.append(tuple(score_lut_helper(i, 1 << j) for j in range(16)))
+        SCORE_LUT.append([score_lut_helper(i, 1 << j) for j in range(16)])
         LOG2_LUT.append(i.bit_length() - 1 if i else -1)
 
 

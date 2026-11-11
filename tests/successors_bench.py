@@ -1,5 +1,5 @@
 import time
-from agents.student_agent import successors, init_luts, US, THEM
+from agents.student_agent import successors, init_luts, order, US, THEM
 
 
 def main():
@@ -14,8 +14,8 @@ def benchmark_successors():
     for obstacle, bundle in {2: TEST_STATES_2, 32: TEST_STATES_32}.items():
         for _ in range(1000):
             for state in bundle:
-                count += len(successors(state, obstacle, US))
-                count += len(successors(state, obstacle, THEM))
+                count += len(order(successors(state, obstacle, US)))
+                count += len(order(successors(state, obstacle, THEM)))
     duration = time.perf_counter() - start
     print(f"{count / duration:.2f} successors/s")
 
