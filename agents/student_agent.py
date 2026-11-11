@@ -40,25 +40,12 @@ class StudentAgent(Agent):
 
     def step(self, board: np.ndarray, reserves, us, them):
         try:
-            tt = {}
             state = pack_state(board, reserves, us, them)
             obstacle_i = pack_board(board, SMALL, OBSTACLE).bit_length() - 1
             deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
-
-            for depth in range(1, MAX_PLIES):
-                try:
-                    alpha = -INF
-                    beta = INF
-                    score = 0
-                    next_state, value = negamax(tt, deadline,
-                                                state, score,
-                                                obstacle_i, US,
-                                                alpha, beta, depth)
-                except TimeoutError:
-                    break
-
+            next_state, value = negamax_ids(deadline, state, obstacle_i)
             move = decode_move(state, next_state, US)
-            print(value, move, depth - 1)
+            print(value, move)
             return move
         except:
             import traceback
@@ -91,17 +78,39 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def order(pairs: Generator[tuple[int, float], None, None]) -> list[tuple[int, float]]:
+def all(pairs: Generator[tuple[int, float], None, None]) -> list[tuple[int, float]]:
     return sorted(pairs, key=lambda pair: pair[1])
 
 
-def negamax(tt: dict, deadline: float,
+def best(pairs: Generator[tuple[int, float], None, None]) -> tuple[int, float]:
+    return max(pairs, key=lambda pair: pair[1])
+
+
+def negamax_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES) -> tuple[float, int]:
+    tt = {}
+    for depth in range(1, max_depth + 1):
+        try:
+            next_state, value = negamax(tt, deadline, depth,
+                                        state, 0,
+                                        obstacle_i, US)
+        except TimeoutError:
+            break
+    return next_state, value
+
+
+def negamax(tt: dict, deadline: float, depth: int,
             state: int, score: float,
             obstacle_i: int, player: int,
-            alpha: float, beta: float, depth: int) -> tuple[float, int]:
+            alpha=-INF, beta=INF) -> tuple[float, int]:
 
     if time.perf_counter() > deadline:
         raise TimeoutError()
+
+    if score == INF or score == -INF:
+        return state, score
+
+    if depth == 0:
+        return state, slow_score(state, player, obstacle_i)
 
     previous_alpha = alpha
     hint = None
@@ -118,27 +127,22 @@ def negamax(tt: dict, deadline: float,
         if tt_flag != TT_UPPERBOUND:
             hint = (tt_entry[TT_NEXT], tt_entry[TT_SCORE])
 
-    if score == INF or score == -INF:
-        return state, score
-
-    if depth == 0:
-        return state, slow_score(state, player, obstacle_i)
-
     opponent = THEM - player
     best_state = None
     best_score = None
     best_value = -INF
 
-    pairs = order(successors(state, obstacle_i, player))
+    pairs = successors(state, obstacle_i, player)
+    pairs = all(pairs)
 
     if hint is not None:
         pairs.append(hint)
 
     for test_state, test_score in reversed(pairs):
-        _, test_value = negamax(tt, deadline,
+        _, test_value = negamax(tt, deadline, depth - 1,
                                 test_state, -test_score,
                                 obstacle_i, opponent,
-                                -beta, -alpha, depth - 1)
+                                -beta, -alpha)
         test_value = -test_value
 
         if test_value > best_value or best_state is None:
