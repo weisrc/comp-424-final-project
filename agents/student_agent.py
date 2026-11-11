@@ -45,9 +45,9 @@ class StudentAgent(Agent):
 
             for depth in range(1, MAX_PLIES):
                 try:
-                    alpha = float("-inf")
-                    beta = float("inf")
-                    score = evaluate(state, LOG2_LUT[obstacle], US)
+                    alpha = -INF
+                    beta = INF
+                    score = score_with_tops(state, LOG2_LUT[obstacle], US)[0]
                     next_state, value = negamax(table, deadline,
                                                 state, score,
                                                 obstacle, US,
@@ -160,7 +160,7 @@ def negamax(table: dict, deadline: float,
     return best_state, best_value
 
 
-def evaluate(state: int, obstacle_i: int, player: int) -> float:
+def score_with_tops(state: int, obstacle_i: int, player: int) -> tuple[float, int, int]:
     ps, pm, pl = board_masks(state, player)
     os, om, ol = board_masks(state, THEM - player)
 
@@ -170,7 +170,8 @@ def evaluate(state: int, obstacle_i: int, player: int) -> float:
     top_p = pl | pm & not_l | ps & not_lm
     top_o = ol | om & not_l | os & not_lm
 
-    return SCORE_LUT[top_p][obstacle_i] - SCORE_LUT[top_o][obstacle_i]
+    score = SCORE_LUT[top_p][obstacle_i] - SCORE_LUT[top_o][obstacle_i]
+    return score, top_p, top_o
 
 
 def successors(state: int, obstacle: int, player: int):
@@ -226,18 +227,7 @@ def expand_lift(state: int, mask: int,
     offset = player + size
     for part in DECOMPOSITION_LUT[mask]:
         new_state = state ^ (part << offset)
-
-        ps, pm, pl = board_masks(new_state, player)
-        os, om, ol = board_masks(new_state, THEM - player)
-
-        not_l = ~pl & ~ol
-        not_lm = not_l & ~pm & ~om
-        top_p = pl | pm & not_l | ps & not_lm
-        top_o = ol | om & not_l | os & not_lm
-
-        score = (SCORE_LUT[top_p][obstacle_i]
-                 - SCORE_LUT[top_o][obstacle_i])
-
+        score, top_p, top_o = score_with_tops(new_state, obstacle_i, player)
         if score != INF and score != -INF:
             yield new_state, top_p, top_o
 
