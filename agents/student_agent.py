@@ -43,9 +43,9 @@ class StudentAgent(Agent):
             state = pack_state(board, reserves, us, them)
             obstacle_i = pack_board(board, SMALL, OBSTACLE).bit_length() - 1
             deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
-            next_state, value = negamax_ids(deadline, state, obstacle_i)
+            next_state, value, depth = negamax_ids(deadline, state, obstacle_i)
             move = decode_move(state, next_state, US)
-            print(value, move)
+            print(value, move, depth)
             return move
         except:
             import traceback
@@ -86,22 +86,23 @@ def best(pairs: Generator[tuple[int, float], None, None]) -> tuple[int, float]:
     return max(pairs, key=lambda pair: pair[1])
 
 
-def negamax_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES) -> tuple[float, int]:
+def negamax_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES) -> tuple[float, int, int]:
     tt = {}
     for depth in range(1, max_depth + 1):
         try:
             next_state, value = negamax(tt, deadline, depth,
                                         state, 0,
-                                        obstacle_i, US)
+                                        obstacle_i, US,
+                                        -INF, INF)
         except TimeoutError:
             break
-    return next_state, value
+    return next_state, value, depth-1
 
 
 def negamax(tt: dict, deadline: float, depth: int,
             state: int, score: float,
             obstacle_i: int, player: int,
-            alpha=-INF, beta=INF) -> tuple[float, int]:
+            alpha: float, beta: float) -> tuple[float, int]:
 
     if time.perf_counter() > deadline:
         raise TimeoutError()
@@ -109,8 +110,11 @@ def negamax(tt: dict, deadline: float, depth: int,
     if score == INF or score == -INF:
         return state, score
 
-    if depth == 0:
-        return state, slow_score(state, player, obstacle_i)
+    if depth == 1:
+        return best(successors(state, obstacle_i, player))
+
+    # if depth == 0:
+    #     return state, slow_score(state, player, obstacle_i)
 
     previous_alpha = alpha
     hint = None
