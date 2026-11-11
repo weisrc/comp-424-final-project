@@ -38,7 +38,7 @@ class StudentAgent(Agent):
 
     def step(self, board: np.ndarray, reserves, us, them):
         try:
-            table = {}
+            tt = {}
             state = pack_state(board, reserves, us, them)
             obstacle = pack_board(board, SMALL, OBSTACLE)
             deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
@@ -48,7 +48,7 @@ class StudentAgent(Agent):
                     alpha = -INF
                     beta = INF
                     score = score_with_tops(state, LOG2_LUT[obstacle], US)[0]
-                    next_state, value = negamax(table, deadline,
+                    next_state, value = negamax(tt, deadline,
                                                 state, score,
                                                 obstacle, US,
                                                 alpha, beta, depth)
@@ -93,7 +93,7 @@ def order(pairs: Generator[tuple[int, float], None, None]) -> list[tuple[int, fl
     return sorted(pairs, key=lambda pair: pair[1])
 
 
-def negamax(table: dict, deadline: float,
+def negamax(tt: dict, deadline: float,
             state: int, score: float,
             obstacle: int, player: int,
             alpha: float, beta: float, depth: int) -> tuple[float, int]:
@@ -104,7 +104,7 @@ def negamax(table: dict, deadline: float,
     previous_alpha = alpha
     hint = None
 
-    tt_entry = table.get((player, state))
+    tt_entry = tt.get((player, state))
     if tt_entry:
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
@@ -130,7 +130,7 @@ def negamax(table: dict, deadline: float,
         pairs.append(hint)
 
     for test_state, test_score in reversed(pairs):
-        _, test_value = negamax(table, deadline,
+        _, test_value = negamax(tt, deadline,
                                 test_state, -test_score,
                                 obstacle, opponent,
                                 -beta, -alpha, depth - 1)
@@ -152,9 +152,9 @@ def negamax(table: dict, deadline: float,
     else:
         tt_flag = TT_EXACT
 
-    existing = table.get((player, state))
+    existing = tt.get((player, state))
     if existing is None or existing[TT_DEPTH] < depth:
-        table[(player, state)] = (best_state, best_value,
+        tt[(player, state)] = (best_state, best_value,
                                   best_score, tt_flag, depth)
 
     return best_state, best_value
