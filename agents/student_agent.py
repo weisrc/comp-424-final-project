@@ -177,51 +177,70 @@ def successors(state: int, obstacle: int, player: int) -> list[tuple[int, float]
     covered |= ps | os
     free_s = ~covered & BOARD_MASK
 
+    not_l = ~pl & ~ol
+    not_lm = not_l & ~pm & ~om
+    top_p = pl | pm & not_l | ps & not_lm
+    top_o = ol | om & not_l | os & not_lm
+
     out = []
 
-    if ALLOW_MOVES:
-        not_l = ~pl & ~ol
-        not_lm = not_l & ~pm & ~om
+    for size, reserve_offset, free_mask, top_mask in (
+        (L, RL, free_l, pl),
+        (M, RM, free_m, pm & not_l),
+        (S, RS, free_s, ps & not_lm)
+    ):
+        board_offset = player + size
 
-        lift_l, lift_m, lift_s = [], [], []
-        expand(lift_l, state, pl, player, L, obstacle_i, False)
-        expand(lift_m, state, pm & not_l, player, M, obstacle_i, False)
-        expand(lift_s, state, ps & not_lm, player, S, obstacle_i, False)
+        if ALLOW_MOVES:
+            lift_states = expand_lift(state, top_mask,
+                                      player, size, obstacle_i)
 
-        for s, _ in lift_l:
-            expand(out, s, free_l, player, L, obstacle_i, True)
-        for s, _ in lift_m:
-            expand(out, s, free_m, player, M, obstacle_i, True)
-        for s, _ in lift_s:
-            expand(out, s, free_s, player, S, obstacle_i, True)
+            for lift_s, lift_top_p, lift_top_o in lift_states:
+                expand_drop(out, lift_s, free_mask, board_offset,
+                            lift_top_p, lift_top_o, obstacle_i)
 
-    if state >> (player + RS) & 0b11:
-        new_state = state - (1 << (player + RS))
-        expand(out, new_state, free_s, player, S, obstacle_i, True)
-
-    if state >> (player + RM) & 0b11:
-        new_state = state - (1 << (player + RM))
-        expand(out, new_state, free_m, player, M, obstacle_i, True)
-
-    if state >> (player + RL) & 0b11:
-        new_state = state - (1 << (player + RL))
-        expand(out, new_state, free_l, player, L, obstacle_i, True)
+        reserve_offset += player
+        if state >> reserve_offset & 0b11:
+            new_state = state - (1 << reserve_offset)
+            expand_drop(out, new_state, free_mask,
+                        board_offset, top_p, top_o, obstacle_i)
 
     out.sort(key=lambda x: x[1])
 
     return out
 
 
-def expand(successors: list[int], state: int, mask: int,
-           player: int, size: int, obstacle_i: int,
-           allow_terminal: bool):
+def expand_drop(out: list[int], state: int, mask: int,
+                offset: int, top_p: int, top_o: int, obstacle_i: int):
+    for part in DECOMPOSITION_LUT[mask]:
+        value = (SCORE_LUT[top_p | part][obstacle_i]
+                 - SCORE_LUT[top_o & ~part][obstacle_i])
+        out.append((state ^ (part << offset), value))
+
+
+def expand_lift(state: int, mask: int,
+                player: int, size: int, obstacle_i: int):
+    out = []
+
     offset = player + size
     for part in DECOMPOSITION_LUT[mask]:
         new_state = state ^ (part << offset)
 
-        value = evaluate(new_state, obstacle_i, player)
-        if allow_terminal or value != INF and value != -INF:
-            successors.append((new_state, value))
+        ps, pm, pl = board_masks(new_state, player)
+        os, om, ol = board_masks(new_state, THEM - player)
+
+        not_l = ~pl & ~ol
+        not_lm = not_l & ~pm & ~om
+        top_p = pl | pm & not_l | ps & not_lm
+        top_o = ol | om & not_l | os & not_lm
+
+        value = (SCORE_LUT[top_p][obstacle_i]
+                 - SCORE_LUT[top_o][obstacle_i])
+
+        if value != INF and value != -INF:
+            out.append((new_state, top_p, top_o))
+
+    return out
 
 
 def board_masks(state: int, player: int) -> tuple[int, int, int]:
