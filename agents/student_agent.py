@@ -5,11 +5,7 @@ import numpy as np
 import time
 from helpers import Move
 
-
-POWER_S = 2.0
-POWER_M = 2.5
-POWER_L = 3.0
-
+HOSTILITY = 3.0
 
 S, M, L, RS, RM, RL, SIDE = 0, 16, 32, 48, 50, 52, 54
 US, THEM = 0, 64
@@ -24,7 +20,6 @@ INF = float("inf")
 
 DECOMPOSITION_LUT: list[list[int]] = []
 SCORE_LUT: list[list[float]] = []
-
 
 TT_NEXT, TT_VALUE, TT_SCORE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3, 4
 TT_LOWERBOUND, TT_EXACT, TT_UPPERBOUND = 0, 1, 2
@@ -77,12 +72,12 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def all(pairs: list[tuple[int, float]]) -> list[tuple[int, float]]:
+def sorted_pairs(pairs: list[tuple[int, float]]) -> list[tuple[int, float]]:
     pairs.sort(key=lambda pair: pair[1])
     return pairs
 
 
-def best(pairs: list[tuple[int, float]]) -> tuple[int, float]:
+def best_pair(pairs: list[tuple[int, float]]) -> tuple[int, float]:
     return max(pairs, key=lambda pair: pair[1])
 
 
@@ -111,10 +106,7 @@ def negamax(tt: dict, deadline: float, depth: int,
         return state, score
 
     if depth == 1:
-        return best(successors(state, obstacle_i, player))
-
-    # if depth == 0:
-    #     return state, slow_score(state, player, obstacle_i)
+        return best_pair(successors(state, obstacle_i, player))
 
     previous_alpha = alpha
     hint = None
@@ -131,21 +123,20 @@ def negamax(tt: dict, deadline: float, depth: int,
         if tt_flag != TT_UPPERBOUND:
             hint = (tt_entry[TT_NEXT], tt_entry[TT_SCORE])
 
-    opponent = THEM - player
-    best_state = None
-    best_score = None
-    best_value = -INF
-
     pairs = successors(state, obstacle_i, player)
-    pairs = all(pairs)
+    pairs = sorted_pairs(pairs)
 
     if hint is not None:
         pairs.append(hint)
 
+    best_state = None
+    best_score = None
+    best_value = -INF
+
     for test_state, test_score in reversed(pairs):
         _, test_value = negamax(tt, deadline, depth - 1,
                                 test_state, -test_score,
-                                obstacle_i, opponent,
+                                obstacle_i, THEM - player,
                                 -beta, -alpha)
         test_value = -test_value
 
@@ -166,48 +157,11 @@ def negamax(tt: dict, deadline: float, depth: int,
         tt_flag = TT_EXACT
 
     existing = tt.get((player, state))
-    if existing is None or existing[TT_DEPTH] < depth:
+    if existing is None or existing[TT_DEPTH] <= depth:
         tt[(player, state)] = (best_state, best_value,
                                best_score, tt_flag, depth)
 
     return best_state, best_value
-
-
-def fast_score(p_top: int, o_top: int, obstacle_i: int) -> float:
-    return SCORE_LUT[p_top][obstacle_i] - SCORE_LUT[o_top][obstacle_i]
-
-
-def slow_score(state: int, player: int, obstacle_i: int) -> float:
-    score = 0.0
-    obstacle = 1 << obstacle_i
-
-    ps, pm, pl, os, om, ol = tops(state, player)
-
-    for pattern in PATTERNS:
-        if pattern & obstacle:
-            continue
-
-        ps_count = (ps & pattern).bit_count()
-        pm_count = (pm & pattern).bit_count()
-        pl_count = (pl & pattern).bit_count()
-        os_count = (os & pattern).bit_count()
-        om_count = (om & pattern).bit_count()
-        ol_count = (ol & pattern).bit_count()
-
-        p_count = ps_count + pm_count + pl_count
-        o_count = os_count + om_count + ol_count
-
-        if p_count == BOARD_SIZE:
-            return INF
-        if o_count == BOARD_SIZE:
-            return -INF
-
-        score_p = POWER_S ** ps_count * POWER_M ** pm_count * POWER_L ** pl_count
-        score_o = POWER_S ** os_count * POWER_M ** om_count * POWER_L ** ol_count
-
-        score += score_p / score_o - score_o / score_p
-
-    return score
 
 
 def frees(state: int, player: int, obstacle_i: int) -> tuple[int, int, int]:
@@ -236,6 +190,7 @@ def tops(state: int, player: int) -> tuple[int, int, int, int, int, int]:
 
 
 def successors(state: int, obstacle_i: int, player: int):
+    score_lut = SCORE_LUT[obstacle_i]
     free_s, free_m, free_l = frees(state, player, obstacle_i)
     p_top_s, p_top_m, p_top_l, o_top_s, o_top_m, o_top_l = tops(state, player)
     p_top = p_top_s | p_top_m | p_top_l
@@ -258,7 +213,7 @@ def successors(state: int, obstacle_i: int, player: int):
                 ps, pm, pl, os, om, ol = tops(new_state, player)
                 p_top_lift = ps | pm | pl
                 o_top_lift = os | om | ol
-                score = SCORE_LUT[p_top_lift][obstacle_i] - SCORE_LUT[o_top_lift][obstacle_i]
+                score = score_lut[p_top_lift] - score_lut[o_top_lift]
                 if score != INF and score != -INF:
                     params.append((new_state, p_top_lift, o_top_lift))
 
@@ -267,9 +222,11 @@ def successors(state: int, obstacle_i: int, player: int):
             new_state = state - (1 << reserve_offset)
             params.append((new_state, p_top, o_top))
 
+        free_parts = DECOMPOSITION_LUT[free_mask]
         for param_s, param_p_top, param_o_top in params:
-            for part in DECOMPOSITION_LUT[free_mask]:
-                score = SCORE_LUT[param_p_top | part][obstacle_i] - SCORE_LUT[param_o_top & ~part][obstacle_i]
+            for part in free_parts:
+                score = score_lut[param_p_top | part] - \
+                    score_lut[param_o_top & ~part]
                 pairs.append((param_s ^ (part << board_offset), score))
 
     return pairs
@@ -311,7 +268,11 @@ def pack_board(board: np.ndarray, size: int, player: int) -> int:
 def init_luts():
     for i in range(1 << 16):
         DECOMPOSITION_LUT.append(decomposition_lut_helper(i))
-        SCORE_LUT.append([score_lut_helper(i, 1 << j) for j in range(16)])
+
+    for obstacle_i in range(16):
+        obstacle = 1 << obstacle_i
+        SCORE_LUT.append([score_lut_helper(mask, obstacle)
+                         for mask in range(1 << 16)])
 
 
 def decomposition_lut_helper(x: int) -> list[int]:
@@ -333,6 +294,6 @@ def score_lut_helper(mask: int, obstacle: int) -> float:
         if overlap == pattern:
             return INF
 
-        score += POWER_S ** overlap.bit_count()
+        score += HOSTILITY ** overlap.bit_count()
 
     return score
