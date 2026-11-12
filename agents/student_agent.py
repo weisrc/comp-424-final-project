@@ -18,7 +18,7 @@ PATTERNS = (0xf000, 0x0f00, 0x00f0, 0x000f,
 BOARD_MASK = 0xffff
 INF = float("inf")
 
-DECOMPOSITION_LUT: list[list[int]] = []
+PART_LUT: list[list[int]] = []
 SCORE_LUT: list[list[float]] = []
 
 TT_NEXT, TT_VALUE, TT_SCORE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3, 4
@@ -208,7 +208,7 @@ def successors(state: int, obstacle_i: int, player: int):
 
         if ALLOW_MOVES:
             offset = player + size
-            for part in DECOMPOSITION_LUT[top_mask]:
+            for part in PART_LUT[top_mask]:
                 new_state = state ^ (part << offset)
                 ps, pm, pl, os, om, ol = tops(new_state, player)
                 p_top_lift = ps | pm | pl
@@ -222,7 +222,7 @@ def successors(state: int, obstacle_i: int, player: int):
             new_state = state - (1 << reserve_offset)
             params.append((new_state, p_top, o_top))
 
-        free_parts = DECOMPOSITION_LUT[free_mask]
+        free_parts = PART_LUT[free_mask]
         for param_s, param_p_top, param_o_top in params:
             for part in free_parts:
                 score = score_lut[param_p_top | part] - \
@@ -267,7 +267,7 @@ def pack_board(board: np.ndarray, size: int, player: int) -> int:
 
 def init_luts():
     for i in range(1 << 16):
-        DECOMPOSITION_LUT.append(decomposition_lut_helper(i))
+        PART_LUT.append(part_lut_helper(i))
 
     for obstacle_i in range(16):
         obstacle = 1 << obstacle_i
@@ -275,12 +275,12 @@ def init_luts():
                          for mask in range(1 << 16)])
 
 
-def decomposition_lut_helper(x: int) -> list[int]:
+def part_lut_helper(x: int) -> list[int]:
     out = []
     while x:
-        bit = x & -x
-        out.append(bit)
-        x ^= bit
+        part = x & -x
+        out.append(part)
+        x ^= part
     return out
 
 
