@@ -4,7 +4,6 @@ from constants import *
 import numpy as np
 import time
 from helpers import Move
-from typing import Generator
 
 
 POWER_S = 2.0
@@ -78,11 +77,12 @@ def decode_move(state: int, next: int, player: int) -> Move:
     return Move(src, dst, size)
 
 
-def all(pairs: Generator[tuple[int, float], None, None]) -> list[tuple[int, float]]:
-    return sorted(pairs, key=lambda pair: pair[1])
+def all(pairs: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    pairs.sort(key=lambda pair: pair[1])
+    return pairs
 
 
-def best(pairs: Generator[tuple[int, float], None, None]) -> tuple[int, float]:
+def best(pairs: list[tuple[int, float]]) -> tuple[int, float]:
     return max(pairs, key=lambda pair: pair[1])
 
 
@@ -240,6 +240,7 @@ def successors(state: int, obstacle_i: int, player: int):
     p_top_s, p_top_m, p_top_l, o_top_s, o_top_m, o_top_l = tops(state, player)
     p_top = p_top_s | p_top_m | p_top_l
     o_top = o_top_s | o_top_m | o_top_l
+    pairs = []
 
     for size, reserve_offset, free_mask, top_mask in (
         (L, RL, free_l, p_top_l),
@@ -248,40 +249,30 @@ def successors(state: int, obstacle_i: int, player: int):
     ):
         board_offset = player + size
 
-        if ALLOW_MOVES:
-            lift_states = expand_lift(state, top_mask,
-                                      player, size, obstacle_i)
+        params = []
 
-            for lift_s, lift_top_p, lift_top_o in lift_states:
-                yield from expand_drop(lift_s, free_mask, board_offset,
-                                       lift_top_p, lift_top_o, obstacle_i)
+        if ALLOW_MOVES:
+            offset = player + size
+            for part in DECOMPOSITION_LUT[top_mask]:
+                new_state = state ^ (part << offset)
+                ps, pm, pl, os, om, ol = tops(new_state, player)
+                p_top_lift = ps | pm | pl
+                o_top_lift = os | om | ol
+                score = SCORE_LUT[p_top_lift][obstacle_i] - SCORE_LUT[o_top_lift][obstacle_i]
+                if score != INF and score != -INF:
+                    params.append((new_state, p_top_lift, o_top_lift))
 
         reserve_offset += player
         if state >> reserve_offset & 0b11:
             new_state = state - (1 << reserve_offset)
-            yield from expand_drop(new_state, free_mask,
-                                   board_offset, p_top, o_top, obstacle_i)
+            params.append((new_state, p_top, o_top))
 
+        for param_s, param_p_top, param_o_top in params:
+            for part in DECOMPOSITION_LUT[free_mask]:
+                score = SCORE_LUT[param_p_top | part][obstacle_i] - SCORE_LUT[param_o_top & ~part][obstacle_i]
+                pairs.append((param_s ^ (part << board_offset), score))
 
-def expand_drop(state: int, mask: int,
-                offset: int, p_top: int, o_top: int, obstacle_i: int):
-    for part in DECOMPOSITION_LUT[mask]:
-        score = fast_score(p_top | part, o_top & ~part, obstacle_i)
-        yield state ^ (part << offset), score
-
-
-def expand_lift(state: int, mask: int,
-                player: int, size: int, obstacle_i: int):
-
-    offset = player + size
-    for part in DECOMPOSITION_LUT[mask]:
-        new_state = state ^ (part << offset)
-        ps, pm, pl, os, om, ol = tops(new_state, player)
-        p_top = ps | pm | pl
-        o_top = os | om | ol
-        score = fast_score(p_top, o_top, obstacle_i)
-        if score != INF and score != -INF:
-            yield new_state, p_top, o_top
+    return pairs
 
 
 def board_masks(state: int, player: int) -> tuple[int, int, int]:
