@@ -11,6 +11,8 @@ WIN_THRESHOLD = 1e6
 TIME_MARGIN = 0.05
 
 S, M, L, RS, RM, RL, SIDE = 0, 16, 32, 48, 50, 52, 54
+SIDE_FLAG = 1 << SIDE
+
 US, THEM = 0, 64
 US_S, US_M, US_L, US_RS = US + S, US + M, US + L, US + RS
 THEM_S, THEM_M, THEM_L, THEM_RS = THEM + S, THEM + M, THEM + L, THEM + RS
@@ -118,7 +120,8 @@ def negamax(tt: dict, deadline: float, depth: int,
     previous_alpha = alpha
     hint = None
 
-    tt_entry = tt.get((player, state))
+    tt_key = (state, player) # state | SIDE_FLAG << player
+    tt_entry = tt.get(tt_key)
     if tt_entry:
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
@@ -163,10 +166,9 @@ def negamax(tt: dict, deadline: float, depth: int,
     else:
         tt_flag = TT_EXACT
 
-    existing = tt.get((player, state))
-    if existing is None or existing[TT_DEPTH] <= depth:
-        tt[(player, state)] = (best_state, best_value,
-                               best_score, tt_flag, depth)
+    if tt_entry is None or tt_entry[TT_DEPTH] <= depth:
+        tt[tt_key] = (best_state, best_value,
+                      best_score, tt_flag, depth)
 
     return best_state, best_value
 
