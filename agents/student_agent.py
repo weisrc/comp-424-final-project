@@ -6,6 +6,8 @@ import time
 from helpers import Move
 
 HOSTILITY = 3.0
+WIN_SCORE = 1e9
+WIN_THRESHOLD = 1e6
 
 S, M, L, RS, RM, RL, SIDE = 0, 16, 32, 48, 50, 52, 54
 US, THEM = 0, 64
@@ -30,6 +32,7 @@ class StudentAgent(Agent):
     def __init__(self):
         super().__init__()
         self.name = "StudentAgent"
+        print("=========================")
         init_luts()
 
     def step(self, board: np.ndarray, reserves, us, them):
@@ -102,11 +105,14 @@ def negamax(tt: dict, deadline: float, depth: int,
     if time.perf_counter() > deadline:
         raise TimeoutError()
 
-    if score == INF or score == -INF:
-        return state, score
+    if score >= WIN_THRESHOLD:
+        return state, score + depth
 
-    if depth == 1:
-        return best_pair(successors(state, obstacle_i, player))
+    if score <= -WIN_THRESHOLD:
+        return state, score - depth
+
+    if depth == 0:
+        return state, score
 
     previous_alpha = alpha
     hint = None
@@ -214,7 +220,7 @@ def successors(state: int, obstacle_i: int, player: int):
                 p_top_lift = ps | pm | pl
                 o_top_lift = os | om | ol
                 score = score_lut[p_top_lift] - score_lut[o_top_lift]
-                if score != INF and score != -INF:
+                if abs(score) < WIN_THRESHOLD:
                     params.append((new_state, p_top_lift, o_top_lift))
 
         reserve_offset += player
@@ -291,9 +297,11 @@ def score_lut_helper(mask: int, obstacle: int) -> float:
             continue
 
         overlap = mask & pattern
-        if overlap == pattern:
-            return INF
+        count = overlap.bit_count()
 
-        score += HOSTILITY ** overlap.bit_count()
+        if count == 4:
+            score += WIN_SCORE
+
+        score += HOSTILITY ** count
 
     return score
