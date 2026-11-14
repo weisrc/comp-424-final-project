@@ -120,7 +120,7 @@ def negamax(tt: dict, deadline: float, depth: int,
     previous_alpha = alpha
     hint = None
 
-    tt_key = (state, player) # state | SIDE_FLAG << player
+    tt_key = (state, player)  # state | SIDE_FLAG << player
     tt_entry = tt.get(tt_key)
     if tt_entry:
         tt_value = tt_entry[TT_VALUE]
@@ -275,6 +275,9 @@ def pack_board(board: np.ndarray, size: int, player: int) -> int:
 
 
 def init_luts():
+    if PART_LUT:
+        return
+
     for i in range(1 << 16):
         PART_LUT.append(part_lut_helper(i))
 
