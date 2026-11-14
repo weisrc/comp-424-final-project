@@ -8,6 +8,7 @@ from helpers import Move
 HOSTILITY = 3.0
 WIN_SCORE = 1e9
 WIN_THRESHOLD = 1e6
+TIME_MARGIN = 0.05
 
 S, M, L, RS, RM, RL, SIDE = 0, 16, 32, 48, 50, 52, 54
 US, THEM = 0, 64
@@ -39,7 +40,7 @@ class StudentAgent(Agent):
         try:
             state = pack_state(board, reserves, us, them)
             obstacle_i = pack_board(board, SMALL, OBSTACLE).bit_length() - 1
-            deadline = time.perf_counter() + STEP_TIME_LIMIT - 0.1
+            deadline = time.perf_counter() + STEP_TIME_LIMIT - TIME_MARGIN
             next_state, value, depth = negamax_ids(deadline, state, obstacle_i)
             move = decode_move(state, next_state, US)
             print(value, move, depth)
