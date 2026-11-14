@@ -6,8 +6,17 @@
     (
       name: "Wei Heng Jiang",
       department: [261202887],
-      organization: [McGill University],
       email: "wei.h.jiang@mail.mcgill.ca",
+    ),
+    (
+      name: "Zikun Xiong",
+      department: [261220201],
+      email: "zikun.xiong@mail.mcgill.ca",
+    ),
+    (
+      name: "Lilly Gao",
+      department: [261166126],
+      email: "lilly.gao@mail.mcgill.ca",
     ),
   ),
   //   bibliography: bibliography("refs.bib"),
