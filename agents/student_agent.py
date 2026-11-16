@@ -6,7 +6,7 @@ import time
 from helpers import Move
 
 HOSTILITY = 3.0
-WIN_SCORE = 1e9
+WIN_BONUS = 1e9
 WIN_THRESHOLD = 1e6
 TIME_MARGIN = 0.05
 
@@ -305,7 +305,7 @@ def score_lut_helper(mask: int, obstacle: int) -> float:
         count = overlap.bit_count()
 
         if count == 4:
-            score += WIN_SCORE
+            score += WIN_BONUS
 
         score += HOSTILITY ** count
 

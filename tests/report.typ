@@ -19,25 +19,127 @@
       email: "lilly.gao@mail.mcgill.ca",
     ),
   ),
-  //   bibliography: bibliography("refs.bib"),
+  bibliography: bibliography("./refs.bib"),
+)
+
+
+#show raw: set text(font: "FiraCode Nerd Font", size: 8pt)
+#show raw.where(block: true): block.with(
+  inset: 10pt,
 )
 
 = Executive Summary
 
 An implementation of Negamax with Alpha-Beta pruning, iterative deepening and a transposition table where states are stored as Python integers for memory and computation efficiency.
 
-= Detailed Explanation
+= Agent Design
 
-== Board Representation and Move Generation
+== State Representation
+
+In Chess Programming, the state of the game is usually represented as a 64-bit integer bitboard for every piece type and side. This allows the program to leverage the parallelism of bitwise operations and the memory efficiency of bits. In this version of Gobblet Gobblers, there are 2 sides and 3 piece types on a board a 4x4 board. Hence, it can be represented as six 16-bit integers. The reserve counters range from 3 to 0. So it can be represented as 2-bit integers per peice type and side. Considering all the above, the following layout is used to represent the state of the game in a single 128-bit integer.
+
+#align(center)[
+  #show table.cell: set text(size: 8pt)
+  #table(
+    columns: (auto, auto, auto, auto),
+    align: horizon,
+    table.header([Side], [Size], [Type], [Bit Range]),
+    [Us], [Small], [Bitboard], [0..15],
+    [Us], [Medium], [Bitboard], [16..31],
+    [Us], [Large], [Bitboard], [32..47],
+    [Us], [Small], [Reserve Counter], [48..49],
+    [Us], [Medium], [Reserve Counter], [50..51],
+    [Us], [Large], [Reserve Counter], [52..53],
+    [], [], [Unused], [54..63],
+    [Them], [Small], [Bitboard], [64..79],
+    [Them], [Medium], [Bitboard], [80..95],
+    [Them], [Large], [Bitboard], [96..111],
+    [Them], [Small], [Reserve Counter], [112..113],
+    [Them], [Medium], [Reserve Counter], [114..115],
+    [Them], [Large], [Reserve Counter], [116..117],
+    [], [], [Unused], [118..127],
+  )
+]
+
+From the table above, let the set of players
+$
+  P={0="us", 64="them"}
+$
+
+Let the set of size types for bitboards
+$
+  T={0="small", 16="medium", 32="large"}
+$
+
+Let the bitboard for a given player $p in P$, size type $t in T$ and state $S$ be defined as the following function $B(p, t)$
+```py
+def B(p, t): return S >> (p + t) & 0xFFFF
+```
 
 
 
-The transposition table, as its name suggests, is a table that caches previously computed states and its best move to avoid recomputation.
+== Evaluation Function
+
+Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following.
+$
+   T_"small" (p) & = B(p, "small") \
+                 & inter ~B("them" - p, "medium") \
+                 & inter ~B("them" - p, "large") \
+  T_"medium" (p) & = B(p, "medium") \
+                 & inter ~B("them" - p, "large") \
+   T_"large" (p) & = B(p, "large") \
+            T(p) & = T_"small" (p) union T_"medium" (p) union T_"large" (p)
+$
+
+We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-peice bitboard $b$ of a player is defined as the following.
+$
+  s(b) = sum_(P in "PATTERNS") H^(|b inter P|) + cases(
+    "W" & "if" |b inter P| = 4,
+    0 & "otherwise"
+  )
+$
+
+where $W$ is the `WIN_BONUS` and $H$ is the `HOSTILITY` constants.
+Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
+Notice that the larger the `HOSTILITY` constant, the more the agent will prioritize connecting its own pieces and blocking the opponent's connections.
+
+
+== Move Generation
+
+== Relevant Algorithms
+
+Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $V_x = -V_y$ where $x,y$ are the two players.
+
+This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_x, beta_x) = (-beta_y, -alpha_y)$ where subscripts $x, y$ denote the side being evaluated.
+
+We ordered our moves since Alpha-Beta Pruning requires move ordering to be effective at pruning the search tree allowing our search to reach deeper into the game tree in the same amount of time.
+
+=== Negamax with Alpha-Beta Pruning
+
+=== Transposition Table
+
+=== Iterative Deepening for Time Management
+
+== State Representation, terminal checks, evaluation, search, and time management.
+
+== Move Generation
+
+== Negamax with Alpha-Beta Pruning
+
+== Iterative Deepening
+
+== Transposition Table
 
 = Quantitative Analysis
+
+== Depth and Variance Across Branches
+== Breadth, Move Ordering, and Pruning
+== Effects of obstacle position, reserve composition, and game phase
+== Heuristics and Optimizations Benchmarks
+== Win Rates against random play, an average human, and classmates' agents, distinguishing measured results from predictions.
+== W/D/L, seat effects, computation time, and any strikes or forfeits
+
 = Advantages and Disadvantages
 = Alternatives
 = Future improvements
-
-
 
