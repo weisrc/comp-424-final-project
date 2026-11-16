@@ -76,11 +76,9 @@ Let the bitboard for a given player $p in P$, size type $t in T$ and state $S$ b
 def B(p, t): return S >> (p + t) & 0xFFFF
 ```
 
-
-
 == Evaluation Function
 
-Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following.
+Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following #footnote[Note that for notation convenience, we interpret a bitboard as a set of positions where the bits are set to 1.].
 $
    T_"small" (p) & = B(p, "small") \
                  & inter ~B("them" - p, "medium") \
@@ -90,6 +88,7 @@ $
    T_"large" (p) & = B(p, "large") \
             T(p) & = T_"small" (p) union T_"medium" (p) union T_"large" (p)
 $
+
 
 We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-peice bitboard $b$ of a player is defined as the following.
 $
@@ -101,16 +100,19 @@ $
 
 where $W$ is the `WIN_BONUS` and $H$ is the `HOSTILITY` constants.
 Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
-Notice that the larger the `HOSTILITY` constant, the more the agent will prioritize connecting its own pieces and blocking the opponent's connections.
-
+A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
 == Move Generation
 
+A piece can only be dropped on an empty square or on top of a smaller piece. This rule can be encoded with the following given the size type $t in T$ of the piece being dropped.
+
+
+
 == Relevant Algorithms
 
-Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $V_x = -V_y$ where $x,y$ are the two players.
+Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v(p) = -v(q)$ where the $p$'s opponent $q = "them" - p$.
 
-This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_x, beta_x) = (-beta_y, -alpha_y)$ where subscripts $x, y$ denote the side being evaluated.
+This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_p, beta_p) = (-beta_q, -alpha_q)$ where subscripts $p, q$ denote the side being evaluated.
 
 We ordered our moves since Alpha-Beta Pruning requires move ordering to be effective at pruning the search tree allowing our search to reach deeper into the game tree in the same amount of time.
 
