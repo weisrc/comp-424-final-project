@@ -93,8 +93,8 @@ $
 
 We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-peice bitboard $b$ of a player is defined as the following.
 $
-  s(b) = sum_(P in "PATTERNS") H^(|b inter P|) + cases(
-    "W" & "if" |b inter P| = 4,
+  s(b) = sum_(pi in "PATTERNS") H^(|b inter pi|) + cases(
+    "W" & "if" |b inter pi| = 4,
     0 & "otherwise"
   )
 $
