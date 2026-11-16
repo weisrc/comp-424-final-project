@@ -172,21 +172,6 @@ def negamax(tt: dict, deadline: float, depth: int,
     return best_state, best_value
 
 
-def frees(state: int, player: int, obstacle_i: int) -> tuple[int, int, int]:
-    ps, pm, pl = board_masks(state, player)
-    os, om, ol = board_masks(state, THEM - player)
-
-    obstacle = 1 << obstacle_i
-    covered = obstacle | pl | ol
-    free_l = ~covered & BOARD_MASK
-    covered |= pm | om
-    free_m = ~covered & BOARD_MASK
-    covered |= ps | os
-    free_s = ~covered & BOARD_MASK
-
-    return free_s, free_m, free_l
-
-
 def tops(state: int, player: int) -> tuple[int, int, int, int, int, int]:
     ps, pm, pl = board_masks(state, player)
     os, om, ol = board_masks(state, THEM - player)
@@ -199,10 +184,17 @@ def tops(state: int, player: int) -> tuple[int, int, int, int, int, int]:
 
 def successors(state: int, obstacle_i: int, player: int):
     score_lut = SCORE_LUT[obstacle_i]
-    free_s, free_m, free_l = frees(state, player, obstacle_i)
     p_top_s, p_top_m, p_top_l, o_top_s, o_top_m, o_top_l = tops(state, player)
     p_top = p_top_s | p_top_m | p_top_l
     o_top = o_top_s | o_top_m | o_top_l
+
+    covered = 1 << obstacle_i | p_top_l | o_top_l
+    free_l = ~covered & BOARD_MASK
+    covered |= p_top_m | o_top_m
+    free_m = ~covered & BOARD_MASK
+    covered |= p_top_s | o_top_s
+    free_s = ~covered & BOARD_MASK
+
     pairs = []
 
     for size, reserve_offset, free_mask, top_mask in (
