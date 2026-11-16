@@ -81,10 +81,10 @@ def B(p, t): return S >> (p + t) & 0xFFFF
 Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following #footnote[Note that for notation convenience, we interpret a bitboard as a set of positions where the bits are set to 1.].
 $
    T_"small" (p) & = B(p, "small") \
-                 & inter ~B("them" - p, "medium") \
-                 & inter ~B("them" - p, "large") \
+                 & without B("them" - p, "medium") \
+                 & without B("them" - p, "large") \
   T_"medium" (p) & = B(p, "medium") \
-                 & inter ~B("them" - p, "large") \
+                 & without B("them" - p, "large") \
    T_"large" (p) & = B(p, "large") \
             T(p) & = T_"small" (p) union T_"medium" (p) union T_"large" (p)
 $
@@ -102,35 +102,41 @@ where $W$ is the `WIN_BONUS` and $H$ is the `HOSTILITY` constants.
 Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
 A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
+Since $"WIN_BONUS" >> "WIN_THRESHOLD"$, a winning terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$.
+
 == Move Generation
 
-A piece can only be dropped on an empty square or on top of a smaller piece. This rule can be encoded with the following given the size type $t in T$ of the piece being dropped.
+A piece can only be dropped on an empty square or on top of a smaller piece. Let the set of all free squares $F_"size"$ a piece of such a size can be dropped on be defined as the following.
 
+$
+   F_"large" & = overline(T_"large" ("us") union T_"large" ("them") union "obstacle") \
+  F_"medium" & = overline(T_"medium"("us") union T_"medium" ("them") union F_"large") \
+   F_"small" & = overline(T_"small" ("us") union T_"small" ("them") union F_"medium")
+$
 
+Then the part decomposition of $F_"size"$ can be used as an XOR mask to generate all possible place/drop moves. For example, $"Parts"(1010) = {1000, 10}$. This part decomposition is precomputed into lookup table `PART_LUT` in `init_luts`.
 
-== Relevant Algorithms
+For moving a piece to another location, we effectively perform an XOR expansion of $"Parts"(T_"size" (p)) times "Parts"(F_"size")$ on the state. In the code, this is done in two stages.
+
+// TODO: add more details here
+
+== Negamax with Alpha-Beta Pruning
 
 Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v(p) = -v(q)$ where the $p$'s opponent $q = "them" - p$.
 
 This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_p, beta_p) = (-beta_q, -alpha_q)$ where subscripts $p, q$ denote the side being evaluated.
 
-We ordered our moves since Alpha-Beta Pruning requires move ordering to be effective at pruning the search tree allowing our search to reach deeper into the game tree in the same amount of time.
+The moves are ordered using $v(p)$ in hope of pruning more branches earlier. Although, this evaluation heuristic function is suboptimal. We figured that prioritizing depth by using a simple performant evaluation function is more effective than using a complex alternative.
 
-=== Negamax with Alpha-Beta Pruning
+== Iterative Deepening for Time Management
 
-=== Transposition Table
+There is no reliable method to predict the amount of time for the algorithm to reach a certain depth since there are various factors from the game state itself to the execution environment. Hence, we are using iterative deepening to ensure that the agent can always return a move within the time limit.
 
-=== Iterative Deepening for Time Management
-
-== State Representation, terminal checks, evaluation, search, and time management.
-
-== Move Generation
-
-== Negamax with Alpha-Beta Pruning
-
-== Iterative Deepening
+At the start of every `negamax` call, we check the time against the `deadline`. If time's up, we throw a `TimeoutError` that is caught in `negamax_ids`. However, this method introduces duplicate computation.
 
 == Transposition Table
+
+
 
 = Quantitative Analysis
 
