@@ -102,7 +102,7 @@ where $W$ is the `WIN_BONUS` and $H$ is the `HOSTILITY` constants.
 Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
 A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
-Since $"WIN_BONUS" >> "WIN_THRESHOLD"$, a winning terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$.
+Since $"WIN_BONUS" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$.
 
 == Move Generation
 
