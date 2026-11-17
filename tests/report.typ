@@ -93,16 +93,16 @@ $
 We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-piece bitboard $b$ of a player is defined as the following.
 $
   s(b) = cases(
-    W & "if" exists_(pi in Pi) |b inter pi| = 4,
+    W_"score" & "if" exists_(pi in Pi) |b inter pi| = 4,
     sum_(pi in Pi) H^(|b inter pi|) & "otherwise"
   )
 $
 
-where $W$ is the `WIN_SCORE` and $H$ is the `HOSTILITY` constants.
+where $H$ is the `HOSTILITY` and $Pi$ is the `PATTERNS` constants.
 Then the evaluation value of player $p$ is $hat(v)(p) = s(T(p)) - s(T("them" - p))$.
 A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
-Since $"WIN_SCORE" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $abs(hat(v)(p)) > "WIN_THRESHOLD"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth. Hence, define a depth-aware win-normalized evaluation function $v(p, d)$ as the following.
+Since $W_"score" >> W_"threshold"$, a winning or losing terminal state can be reliably detected by checking if $abs(hat(v)(p)) > W_"threshold"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth. Hence, define a depth-aware win-normalized evaluation function $v(p, d)$ as the following.
 
 $
   v(p, d) = cases(
