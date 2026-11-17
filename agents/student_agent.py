@@ -6,7 +6,7 @@ import time
 from helpers import Move
 
 HOSTILITY = 3.0
-WIN_BONUS = 1e9
+WIN_SCORE = 1e9
 WIN_THRESHOLD = 1e6
 TIME_MARGIN = 0.05
 
@@ -108,10 +108,10 @@ def negamax(tt: dict, deadline: float, depth: int,
         raise TimeoutError()
 
     if score >= WIN_THRESHOLD:
-        return state, score + depth
+        return state, WIN_SCORE + depth
 
     if score <= -WIN_THRESHOLD:
-        return state, score - depth
+        return state, -WIN_SCORE - depth
 
     if depth == 0:
         return state, score
@@ -297,7 +297,7 @@ def score_lut_helper(mask: int, obstacle: int) -> float:
         count = overlap.bit_count()
 
         if count == 4:
-            score += WIN_BONUS
+            return WIN_SCORE
 
         score += HOSTILITY ** count
 
