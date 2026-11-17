@@ -92,17 +92,25 @@ $
 
 We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-peice bitboard $b$ of a player is defined as the following.
 $
-  s(b) = sum_(pi in "PATTERNS") H^(|b inter pi|) + cases(
-    "W" & "if" |b inter pi| = 4,
-    0 & "otherwise"
+  s(b) = cases(
+    W & "if" exists_(pi in Pi) |b inter pi| = 4,
+    sum_(pi in Pi) H^(|b inter pi|) & "otherwise"
   )
 $
 
-where $W$ is the `WIN_BONUS` and $H$ is the `HOSTILITY` constants.
+where $W$ is the `WIN_SCORE` and $H$ is the `HOSTILITY` constants.
 Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
 A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
-Since $"WIN_BONUS" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$.
+Since $"WIN_SCORE" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth.
+
+$
+  hat(s)(b, d) = cases(
+    W + d & "if" s(b) > W_"threshold",
+    -W - d & "if" s(b) < -W_"threshold",
+    s(b) & "otherwise"
+  )
+$
 
 == Move Generation
 
