@@ -214,7 +214,7 @@ def successors(state: int, obstacle_i: int, player: int):
                 p_top_lift = ps | pm | pl
                 o_top_lift = os | om | ol
                 score = score_lut[p_top_lift] - score_lut[o_top_lift]
-                if abs(score) < WIN_THRESHOLD:
+                if score > -WIN_THRESHOLD:
                     params.append((new_state, p_top_lift, o_top_lift))
 
         reserve_offset += player
