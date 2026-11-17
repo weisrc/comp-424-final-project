@@ -57,7 +57,7 @@ In Chess Programming, the state of the game is usually represented as a 64-bit i
     [them], [large], [Bitboard], [96..111],
     [them], [small], [Reserve Counter], [112..113],
     [them], [medium], [Reserve Counter], [114..115],
-    [them], [large], [Reserve Counter], [116..117]
+    [them], [large], [Reserve Counter], [116..117],
   )
 ]
 
