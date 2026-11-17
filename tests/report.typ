@@ -73,7 +73,8 @@ $
 
 Let the bitboard for a given player $p in P$, size type $sigma in Sigma$ and state $S$ be defined as the following function $B(p, sigma)$
 ```py
-def B(p, size): return S >> (p + size) & 0xFFFF
+def B(p, size):
+  return S >> (p + size) & 0xFFFF
 ```
 
 == Evaluation Function
