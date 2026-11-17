@@ -63,15 +63,15 @@ In Chess Programming, the state of the game is usually represented as a 64-bit i
 
 From the table above, let the set of players
 $
-  P={0="us", 64="them"}
+  P={"us"=0, "them"=64}
 $
 
-Let the set of size types for bitboards
+Let the set of sizes for bitboards
 $
-  Sigma={"small", "medium", "large"}
+  Sigma={"small"=0, "medium"=16, "large"=32}
 $
 
-Let the bitboard for a given player $p in P$, size type $sigma in Sigma$ and state $S$ be defined as the following function $B(p, sigma)$
+Let the bitboard for a given player $p in P$, size $sigma in Sigma$ and state $S$ be defined as the following function $B(p, sigma)$
 ```py
 def B(p, size):
   return S >> (p + size) & 0xFFFF
