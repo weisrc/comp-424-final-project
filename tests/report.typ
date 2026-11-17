@@ -105,10 +105,10 @@ A larger `HOSTILITY` constant will prioritize connecting its own pieces and bloc
 Since $"WIN_SCORE" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth.
 
 $
-  hat(s)(b, d) = cases(
-    W + d & "if" s(b) > W_"threshold",
-    -W - d & "if" s(b) < -W_"threshold",
-    s(b) & "otherwise"
+  hat(v)(p, d) = cases(
+    W + d & "if" v(p) > W_"threshold",
+    -W - d & "if" v(p) < -W_"threshold",
+    v(p) & "otherwise"
   )
 $
 
