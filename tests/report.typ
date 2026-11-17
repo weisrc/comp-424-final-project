@@ -40,8 +40,10 @@ In Chess Programming, the state of the game is usually represented as a 64-bit i
 
 #align(center)[
   #show table.cell: set text(size: 8pt)
+  #let black = table.cell(fill: luma(0))[]
   #table(
     columns: (auto, auto, auto, auto),
+    row-gutter: (auto,) * 6 + (4pt,) + (auto,) * 6,
     align: horizon,
     table.header([Player $p in P$], [Size $sigma in Sigma$], [Data Type], [Bit Range]),
     [us], [small], [Bitboard], [0..15],
@@ -50,14 +52,12 @@ In Chess Programming, the state of the game is usually represented as a 64-bit i
     [us], [small], [Reserve Counter], [48..49],
     [us], [medium], [Reserve Counter], [50..51],
     [us], [large], [Reserve Counter], [52..53],
-    [], [], [Unused], [54..63],
     [them], [small], [Bitboard], [64..79],
     [them], [medium], [Bitboard], [80..95],
     [them], [large], [Bitboard], [96..111],
     [them], [small], [Reserve Counter], [112..113],
     [them], [medium], [Reserve Counter], [114..115],
-    [them], [large], [Reserve Counter], [116..117],
-    [], [], [Unused], [118..127],
+    [them], [large], [Reserve Counter], [116..117]
   )
 ]
 
