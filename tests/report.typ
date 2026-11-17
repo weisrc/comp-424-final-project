@@ -99,16 +99,16 @@ $
 $
 
 where $W$ is the `WIN_SCORE` and $H$ is the `HOSTILITY` constants.
-Then the evaluation value of player $p$ is $v(p) = s(T(p)) - s(T("them" - p))$.
+Then the evaluation value of player $p$ is $hat(v)(p) = s(T(p)) - s(T("them" - p))$.
 A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
 
-Since $"WIN_SCORE" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $|v(p)| > "WIN_THRESHOLD"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth.
+Since $"WIN_SCORE" >> "WIN_THRESHOLD"$, a winning or losing terminal state can be reliably detected by checking if $abs(hat(v)(p)) > "WIN_THRESHOLD"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth. Hence, define a depth-aware win-normalized evaluation function $v(p, d)$ as the following.
 
 $
-  hat(v)(p, d) = cases(
-    W + d & "if" v(p) > W_"threshold",
-    -W - d & "if" v(p) < -W_"threshold",
-    v(p) & "otherwise"
+  v(p, d) = cases(
+    W + d & "if" hat(v)(p) > W_"threshold",
+    -W - d & "if" hat(v)(p) < -W_"threshold",
+    hat(v)(p) & "otherwise"
   )
 $
 
@@ -130,11 +130,15 @@ For moving a piece to another location, we effectively perform an XOR expansion 
 
 == Negamax with Alpha-Beta Pruning
 
-Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v(p) = -v(q)$ where the $p$'s opponent $q = "them" - p$.
+Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v_p = -v_q$ where the $p$'s opponent $q = "them" - p$ and $v_x = v(x, "depth counter during evaluation")$.
 
 This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_p, beta_p) = (-beta_q, -alpha_q)$ where subscripts $p, q$ denote the side being evaluated.
 
-The moves are ordered using $v(p)$ in hope of pruning more branches earlier. Although, this evaluation heuristic function is suboptimal. We figured that prioritizing depth by using a simple performant evaluation function is more effective than using a complex alternative.
+The moves are ordered using $v_p$ in hope of pruning more branches earlier. Although, this evaluation heuristic function is suboptimal. We figured that prioritizing depth by using a simple performant evaluation function is more effective than using a complex alternative.
+
+== Negascout Modification
+
+// TODO: maybe use negascout
 
 == Iterative Deepening for Time Management
 
