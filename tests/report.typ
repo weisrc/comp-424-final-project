@@ -79,7 +79,7 @@ def B(p, size):
 
 == Evaluation Function
 
-Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following #footnote[Note that for convenience and clarity, we interpret a bitboard as the set of positions where the bits are set to `1` to utilize set operations.].
+Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following #footnote[For convenience and clarity, we interpret a bitboard as the set of positions where the bits are set to `1` to utilize set operations.].
 $
    T_"small" (p) & = B(p, "small") \
                  & without B("them" - p, "medium") \
