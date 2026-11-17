@@ -1,11 +1,11 @@
 import time
-from agents.student_agent import successors, init_luts, negamax_ids, sorted_pairs, US, INF
+from agents.student_agent import successors, init_luts, negascout_ids, sorted_pairs, US, INF
 
 
 def main():
     init_luts()
     benchmark("successors", lambda s, o: len(sorted_pairs(successors(s, o, US))))
-    benchmark("negamax_ids(6)", lambda s, o: one(negamax_ids(INF, s, o, 6)))
+    benchmark("negascout_ids(6)", lambda s, o: one(negascout_ids(INF, s, o, 6)))
 
 
 def one(_):

@@ -42,7 +42,8 @@ class StudentAgent(Agent):
             state = pack_state(board, reserves, us, them)
             obstacle_i = pack_board(board, SMALL, OBSTACLE).bit_length() - 1
             deadline = time.perf_counter() + STEP_TIME_LIMIT - TIME_MARGIN
-            next_state, value, depth = negamax_ids(deadline, state, obstacle_i)
+            next_state, value, depth = negascout_ids(
+                deadline, state, obstacle_i)
             move = decode_move(state, next_state, US)
             print(value, move, depth)
             return move
@@ -86,23 +87,23 @@ def best_pair(pairs: list[tuple[int, float]]) -> tuple[int, float]:
     return max(pairs, key=lambda pair: pair[1])
 
 
-def negamax_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES) -> tuple[float, int, int]:
+def negascout_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES) -> tuple[float, int, int]:
     tt = {}
     for depth in range(1, max_depth + 1):
         try:
-            next_state, value = negamax(tt, deadline, depth,
-                                        state, 0,
-                                        obstacle_i, US,
-                                        -INF, INF)
+            next_state, value = negascout(tt, deadline, depth,
+                                          state, 0,
+                                          obstacle_i, US,
+                                          -INF, INF)
         except TimeoutError:
             break
     return next_state, value, depth-1
 
 
-def negamax(tt: dict, deadline: float, depth: int,
-            state: int, score: float,
-            obstacle_i: int, player: int,
-            alpha: float, beta: float) -> tuple[float, int]:
+def negascout(tt: dict, deadline: float, depth: int,
+              state: int, score: float,
+              obstacle_i: int, player: int,
+              alpha: float, beta: float) -> tuple[float, int]:
 
     if time.perf_counter() > deadline:
         raise TimeoutError()
@@ -142,12 +143,27 @@ def negamax(tt: dict, deadline: float, depth: int,
     best_score = None
     best_value = -INF
 
+    is_first = True
     for test_state, test_score in reversed(pairs):
-        _, test_value = negamax(tt, deadline, depth - 1,
-                                test_state, -test_score,
-                                obstacle_i, THEM - player,
-                                -beta, -alpha)
-        test_value = -test_value
+        if is_first:
+            _, test_value = negascout(tt, deadline, depth - 1,
+                                      test_state, -test_score,
+                                      obstacle_i, THEM - player,
+                                      -beta, -alpha)
+            test_value = -test_value
+            is_first = False
+        else:
+            _, test_value = negascout(tt, deadline, depth - 1,
+                                      test_state, -test_score,
+                                      obstacle_i, THEM - player,
+                                      -alpha - 1, -alpha)
+            test_value = -test_value
+            if alpha < test_value < beta:
+                _, test_value = negascout(tt, deadline, depth - 1,
+                                          test_state, -test_score,
+                                          obstacle_i, THEM - player,
+                                          -beta, -alpha)
+                test_value = -test_value
 
         if test_value > best_value or best_state is None:
             best_state = test_state
