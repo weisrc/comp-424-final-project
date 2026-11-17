@@ -68,12 +68,12 @@ $
 
 Let the set of size types for bitboards
 $
-  T={0="small", 16="medium", 32="large"}
+  Sigma={"small", "medium", "large"}
 $
 
-Let the bitboard for a given player $p in P$, size type $t in T$ and state $S$ be defined as the following function $B(p, t)$
+Let the bitboard for a given player $p in P$, size type $sigma in Sigma$ and state $S$ be defined as the following function $B(p, sigma)$
 ```py
-def B(p, t): return S >> (p + t) & 0xFFFF
+def B(p, size): return S >> (p + size) & 0xFFFF
 ```
 
 == Evaluation Function
