@@ -36,7 +36,7 @@ An implementation of Negamax with Alpha-Beta pruning, iterative deepening and a 
 
 == State Representation
 
-In Chess Programming, the state of the game is usually represented as a 64-bit integer bitboard for every piece type and side. This allows the program to leverage the parallelism of bitwise operations and the memory efficiency of bits. In this version of Gobblet Gobblers, there are 2 sides and 3 piece types on a board a 4x4 board. Hence, it can be represented as six 16-bit integers. The reserve counters range from 3 to 0. So it can be represented as 2-bit integers per piece type and side. Considering all the above, the following layout is used to represent the state of the game in a single 128-bit integer.
+In Chess Programming, the state of the game is usually represented as a 64-bit integer bitboard for every piece type and side. This allows the program to leverage the parallelism of bitwise operations and the memory efficiency of bits. In this version of Gobblet Gobblers, there are 2 sides and 3 piece types on a 4x4 board. Hence, it can be represented as six 16-bit integers. The reserve counters range from 3 to 0. So it can be represented as 2-bit integers per piece type and side. Considering all the above, the following layout is used to represent the state of the game in a single 128-bit integer.
 
 #align(center)[
   #show table.cell: set text(size: 8pt)
