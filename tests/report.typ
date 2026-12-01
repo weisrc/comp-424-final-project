@@ -174,5 +174,11 @@ At the start of every `negamax` call, we check the time against the `deadline`. 
 - Hand-set weights: `LINE_WEIGHTS` were chosen by hand rather than tuned.
 
 = Alternatives
+
+- Plain minimax / negamax with alpha-beta: This simpler implementation was used as the baseline of our agent. The addition of NegaScout saves nodes when ordering is good.
+- Monte Carlo tree search: Needs no evaluation function and handles large branching factors, but random playouts are very expensive in Python and it is poor at forced tactics, which are prominent in Gobblet Gobblers.
+- MTD(f) or aspiration windows: Can reduce re-searches by limiting the search window, but both techniques depend heavily on the table, which we discard and rebuild each turn.
+- Retrograde analysis: While the game itself is relatively small, the state space (stacks, reserves, side to move) is large, making the computation and storage requirements impractical.
+
 = Future improvements
 
