@@ -70,6 +70,9 @@ Let the players be $P = {"us" = 0, "them" = 64}$ and the size offsets $Sigma = {
 def B(p, size):
     return S >> (p + size) & 0xFFFF
 ```
+Because the opponent's offset is $64 = $ `THEM` and the sides are symmetric, "the other player" of $p$ is simply $64 - p$. This lets the same code serve both players.
+
+Python integers are immutable, hashable and compared in $O(1)$, so a state is directly usable as a transposition-table key; applying a move is one or two XORs.
 
 == Evaluation Function
 
