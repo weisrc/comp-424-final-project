@@ -30,7 +30,11 @@
 
 = Executive Summary
 
-An implementation of Negamax with Alpha-Beta pruning, iterative deepening and a transposition table where states are stored as Python integers for memory and computation efficiency.
+Our agent is a depth-limited adversarial search player for Gobblet Gobblers on a 4×4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
+
+The agent is built so every design choice favours cheaper nodes, and therefore greater depth, over a broader evaluation because of Python's lack of speed. Wins are scored as $plus.minus W + d$ so that the agent prefers quick wins and slow losses.
+
+Its main strength is the fast move generation and cheap evaluation. Its main weaknesses are a shallow achievable depth, a transposition table discarded every turn, and a large start-up cost for the lookup tables.
 
 = Agent Design
 
