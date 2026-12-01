@@ -40,7 +40,7 @@ Its main strength is the fast move generation and cheap evaluation. Its main wea
 
 == State Representation
 
-In Chess Programming, the state of the game is usually represented as a 64-bit integer bitboard for every piece type and side. This allows the program to leverage the parallelism of bitwise operations and the memory efficiency of bits. In this version of Gobblet Gobblers, there are 2 sides and 3 piece types on a 4x4 board. Hence, it can be represented as six 16-bit integers. The reserve counters range from 3 to 0. So it can be represented as 2-bit integers per piece type and side. Considering all the above, the following layout is used to represent the state of the game in a single 128-bit integer.
+In chess programming, a game state is typically stored as one 64-bit bitboard for each piece type and side, so that bitwise operations act on all squares in parallel. Gobblet Gobblers on a 4×4 board has 2 sides and 3 piece sizes, so we need six 16-bit bitboards. Each reserve counter takes 2 bits (values 0 to 3), giving six counters. We concatenate everything into one Python integer; the layout uses 54 bits per side and starts the opponent at bit 64, so the state fits in 118 bits.
 
 #align(center)[
   #show table.cell: set text(size: 8pt)
@@ -65,20 +65,10 @@ In Chess Programming, the state of the game is usually represented as a 64-bit i
   )
 ]
 
-From the table above, let the set of players
-$
-  P={"us"=0, "them"=64}
-$
-
-Let the set of sizes for bitboards
-$
-  Sigma={"small"=0, "medium"=16, "large"=32}
-$
-
-Let the bitboard for a given player $p in P$, size $sigma in Sigma$ and state $S$ be defined as the following function $B(p, sigma)$
+Let the players be $P = {"us" = 0, "them" = 64}$ and the size offsets $Sigma = {"small" = 0, "medium" = 16, "large" = 32}$. For a state $S$ the bitboard of player $p$ and size $sigma$ is
 ```py
 def B(p, size):
-  return S >> (p + size) & 0xFFFF
+    return S >> (p + size) & 0xFFFF
 ```
 
 == Evaluation Function
