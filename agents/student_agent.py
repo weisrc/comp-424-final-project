@@ -9,10 +9,10 @@ from constants import BOARD_SIZE, LARGE, MAX_PLIES, MEDIUM, OBSTACLE, SMALL, STE
 from helpers import LINES, Move, get_valid_moves
 from store import register_agent
 
-# Integer scores give NegaScout a one-point window. The terminal scores fit in int16.
 LINE_WEIGHTS = (0, 2, 8, 26)
 WIN_SCORE = 30_000
 TIME_MARGIN = 0.05
+MAX_SEARCH_DEPTH = 9
 TT_MAX_ENTRIES = 150_000
 
 S, M, L, RS, RM, RL = 0, 16, 32, 48, 50, 52
@@ -27,7 +27,6 @@ RESERVE_MASK = 0b111111
 INF = float("inf")
 
 PART_LUT: list[list[int]] = []
-# Each obstacle maps to one of three layouts and two mask-to-ternary encodings.
 OWNER_CODES: list[tuple[int, list[int], list[int]]] = []
 SCORE_LUT: dict[int, dict[int, memoryview]] = {}
 
@@ -47,7 +46,6 @@ class StudentAgent(Agent):
         deadline = time.perf_counter() + STEP_TIME_LIMIT - TIME_MARGIN
         state = pack_state(board, reserves, player, opponent)
         obstacle_i = pack_board(board, SMALL, OBSTACLE).bit_length() - 1
-        # With board moves enabled, there are no passes and player 1 goes first.
         plies_left = None
         if constants.ALLOW_MOVES:
             plies_left = MAX_PLIES - (2 * self.turns_taken + player - 1)
@@ -89,7 +87,7 @@ def sorted_pairs(pairs: list[tuple[int, int]], *, reverse: bool = False) -> list
     return pairs
 
 
-def negascout_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PLIES,
+def negascout_ids(deadline: float, state: int, obstacle_i: int, max_depth: int = MAX_SEARCH_DEPTH,
                  *, plies_left: int | None = None) -> tuple[int | None, int, int]:
     tt = {}
     next_state, value, completed_depth = None, 0, 0
@@ -98,7 +96,6 @@ def negascout_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PL
     for depth in range(1, max_depth + 1):
         draw_at_horizon = depth == plies_left
         if draw_at_horizon:
-            # Old scores used a heuristic at the horizon, not the real draw rule.
             tt.clear()
         try:
             next_state, value = negascout(tt, deadline, depth, state, 0,
@@ -111,7 +108,6 @@ def negascout_ids(deadline: float, state: int, obstacle_i: int, max_depth=MAX_PL
     return next_state, value, completed_depth
 
 
-# Keep the entry point used by the team's unchanged benchmark.
 negamax_ids = negascout_ids
 
 
@@ -144,7 +140,6 @@ def negascout(tt: dict, deadline: float, depth: int, state: int, score: int,
     if tt_entry:
         tt_value = tt_entry[TT_VALUE]
         tt_flag = tt_entry[TT_FLAG]
-        # Reuse bounds from the same horizon. Other depths can still order moves.
         if tt_entry[TT_DEPTH] == depth:
             if (tt_flag == TT_EXACT
                     or tt_flag == TT_LOWERBOUND and tt_value >= beta
@@ -154,7 +149,6 @@ def negascout(tt: dict, deadline: float, depth: int, state: int, score: int,
             hint = (tt_entry[TT_NEXT], tt_entry[TT_SCORE])
 
     if depth == 1 and constants.ALLOW_MOVES:
-        # The successors already carry their leaf evaluations. No sort or recursion is needed.
         pairs = successors(state, obstacle_i, player)
         if not pairs:
             return None, -WIN_SCORE - depth
@@ -172,7 +166,6 @@ def negascout(tt: dict, deadline: float, depth: int, state: int, score: int,
                                        obstacle_i, opponent, -scout_beta, -alpha, draw_at_horizon)
             test_value = -child_value
             if scout_beta < beta and alpha < test_value < beta:
-                # The scout result is a lower bound. Use it to narrow the re-search.
                 _, child_value = negascout(tt, deadline, depth - 1, test_state, -test_score,
                                            obstacle_i, opponent, -beta, -test_value, draw_at_horizon)
                 test_value = -child_value
@@ -209,7 +202,6 @@ def negascout(tt: dict, deadline: float, depth: int, state: int, score: int,
 
 
 def ordered_successors(state: int, obstacle_i: int, player: int, hint: tuple[int, int] | None):
-    # A cached move may cut off this node before we generate and sort any others.
     if hint is not None:
         yield hint
     for pair in sorted_pairs(successors(state, obstacle_i, player), reverse=True):
@@ -218,7 +210,6 @@ def ordered_successors(state: int, obstacle_i: int, player: int, hint: tuple[int
 
 
 def can_place(state: int, obstacle_i: int, reserve: int) -> bool:
-    """Check whether any size in this reserve still has a destination."""
     if not reserve:
         return False
     ps, pm, pl = board_masks(state, US)
@@ -266,7 +257,6 @@ def successors(state: int, obstacle_i: int, player: int):
 
         if allow_moves:
             for source in PART_LUT[top_mask]:
-                # The destination may cover a line exposed at the source.
                 lifted_state = state ^ (source << board_offset)
                 lifted_ours = (p_top & ~source) | (exposed_ours & source)
                 lifted_theirs = o_top | (exposed_theirs & source)
@@ -283,7 +273,6 @@ def successors(state: int, obstacle_i: int, player: int):
                 score = scores[our_codes[lifted_ours | dest] + opponent_code]
                 pairs.append((lifted_state ^ (dest << board_offset), score))
 
-            # Covering an opponent replaces ternary digit 2 with 1 at the destination.
             cover_mask = free_mask & lifted_theirs
             if cover_mask:
                 index = our_codes[lifted_ours] + opponent_code
@@ -348,60 +337,76 @@ def part_lut_helper(x: int) -> list[int]:
 
 
 def ownership_codes(obstacle: int) -> tuple[int, list[int], list[int]]:
-    """Map the obstacle to a corner, edge or inner layout and encode both colors."""
-    row, col = divmod(obstacle, BOARD_SIZE)
-    flip_row = row >= BOARD_SIZE // 2
-    flip_col = col >= BOARD_SIZE // 2
-    last = BOARD_SIZE - 1
-    row = last - row if flip_row else row
-    col = last - col if flip_col else col
-    transpose = row > col
-    layout = col * BOARD_SIZE + row if transpose else row * BOARD_SIZE + col
+    obstacle_row, obstacle_col = divmod(obstacle, BOARD_SIZE)
+    mapped_rows = list(range(BOARD_SIZE))
+    mapped_cols = list(range(BOARD_SIZE))
+    if obstacle_row >= BOARD_SIZE // 2:
+        mapped_rows.reverse()
+    if obstacle_col >= BOARD_SIZE // 2:
+        mapped_cols.reverse()
 
-    codes = [0]
+    layout_row = mapped_rows[obstacle_row]
+    layout_col = mapped_cols[obstacle_col]
+    swap_axes = layout_row > layout_col
+    if swap_axes:
+        layout_row, layout_col = layout_col, layout_row
+    layout = layout_row * BOARD_SIZE + layout_col
+
+    layout_weights = [0] * BOARD_CELLS
+    weight = 1
+    for cell in reversed(range(BOARD_CELLS)):
+        if cell != layout:
+            layout_weights[cell] = weight
+            weight *= 3
+
+    our_codes = [0] * (1 << BOARD_CELLS)
     for cell in range(BOARD_CELLS):
         row, col = divmod(cell, BOARD_SIZE)
-        row = last - row if flip_row else row
-        col = last - col if flip_col else col
-        index = col * BOARD_SIZE + row if transpose else row * BOARD_SIZE + col
-        if index == layout:
-            codes += codes
-        else:
-            axis = index - (index > layout)
-            weight = 3 ** (BOARD_CELLS - 2 - axis)
-            codes += [code + weight for code in codes]
-    return layout, codes, [2 * code for code in codes]
+        row, col = mapped_rows[row], mapped_cols[col]
+        if swap_axes:
+            row, col = col, row
+        weight = layout_weights[row * BOARD_SIZE + col]
+        cell_bit = 1 << cell
+        for earlier_cells_mask in range(cell_bit):
+            mask_with_cell = earlier_cells_mask | cell_bit
+            our_codes[mask_with_cell] = our_codes[earlier_cells_mask] + weight
+
+    their_codes = [2 * code for code in our_codes]
+    return layout, our_codes, their_codes
 
 
 def build_score_table(obstacle: int, win_length: int) -> memoryview:
-    """Score each top-position combination once: 0 empty, 1 ours, 2 theirs."""
     line_shape = (3,) * win_length
     line_scores = np.zeros(line_shape, dtype=np.int16)
     line_winners = np.zeros(line_shape, dtype=np.uint8)
-    for line in np.ndindex(line_shape):
-        ours, theirs = line.count(1), line.count(2)
-        if ours == win_length:
-            line_winners[line] = 1
-        elif theirs == win_length:
-            line_winners[line] = 2
+    for owners in np.ndindex(line_shape):
+        our_count = owners.count(1)
+        their_count = owners.count(2)
+        if our_count == win_length:
+            line_winners[owners] = 1
+        elif their_count == win_length:
+            line_winners[owners] = 2
         else:
-            difference = LINE_WEIGHTS[ours] - LINE_WEIGHTS[theirs]
-            line_scores[line] = difference // 2 if ours and theirs else difference
+            score = LINE_WEIGHTS[our_count] - LINE_WEIGHTS[their_count]
+            if our_count and their_count:
+                score //= 2
+            line_scores[owners] = score
 
-    shape = (3,) * (BOARD_CELLS - 1)
-    scores = np.zeros(shape, dtype=np.int16)
-    winners = np.zeros(shape, dtype=np.uint8)
+    playable_cells = [cell for cell in range(BOARD_CELLS) if cell != obstacle]
+    axis_by_cell = {cell: axis for axis, cell in enumerate(playable_cells)}
+    board_shape = (3,) * len(playable_cells)
+    scores = np.zeros(board_shape, dtype=np.int16)
+    winners = np.zeros(board_shape, dtype=np.uint8)
     for line in LINES[win_length]:
-        cells = [row * BOARD_SIZE + col for row, col in line]
-        if obstacle in cells:
+        line_cells = [row * BOARD_SIZE + col for row, col in line]
+        if obstacle in line_cells:
             continue
-        broadcast_shape = [1] * len(shape)
-        for cell in cells:
-            broadcast_shape[cell - (cell > obstacle)] = 3
-        scores += line_scores.reshape(broadcast_shape)
-        winners |= line_winners.reshape(broadcast_shape)
+        line_on_board_shape = [1] * len(playable_cells)
+        for cell in line_cells:
+            line_on_board_shape[axis_by_cell[cell]] = 3
+        scores += line_scores.reshape(line_on_board_shape)
+        winners |= line_winners.reshape(line_on_board_shape)
 
-    # The referee checks the opponent's line first if both players have won.
     scores[winners == 1] = WIN_SCORE
     scores[winners >= 2] = -WIN_SCORE
     return memoryview(scores.reshape(-1))
