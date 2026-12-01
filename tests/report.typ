@@ -161,6 +161,18 @@ At the start of every `negamax` call, we check the time against the `deadline`. 
 == W/D/L, seat effects, computation time, and any strikes or forfeits
 
 = Advantages and Disadvantages
+
+*Advantages.*
+- Cheap nodes: Move generation uses bitwise operators and a lookup table. Scoring a child is two lookups and one array read.
+- Safe time handling: Iterative deepening always returns a move from a completed depth even upon hitting the time limit.
+- Faster wins: Scores are adjusted by depth, so the quickest wins are prioritized and inevitable losses are delayed.
+
+*Disadvantages.*
+- Limited material evaluation: Only top pieces on lines are considered. The agent does not consider stack depth, hidden pieces and remaining reserves.
+- Horizon effect: Fixed-depth cutoffs in the middle of capture sequences can cause the agent to misjudge it as an advantage or disadvantage.
+- Table lifespan: The table is rebuilt every turn, and cutoffs require exact depth matches, so reuse is limited.
+- Hand-set weights: `LINE_WEIGHTS` were chosen by hand rather than tuned.
+
 = Alternatives
 = Future improvements
 
