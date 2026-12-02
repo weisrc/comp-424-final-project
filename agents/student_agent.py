@@ -10,7 +10,10 @@ from helpers import LINES, Move, get_valid_moves
 from store import register_agent
 
 LINE_WEIGHTS = (0, 2, 8, 26)
+LARGE_BLOCKED_THREE_DISCOUNT = 8
 WIN_SCORE = 30_000
+LOSS_SCORE = -WIN_SCORE
+BLOCKER_CHECK_OFFSET = WIN_SCORE + 1024
 TIME_MARGIN = 0.05
 MAX_SEARCH_DEPTH = 9
 TT_MAX_ENTRIES = 150_000
@@ -23,12 +26,14 @@ THEM_S, THEM_M, THEM_L, THEM_RS = THEM + S, THEM + M, THEM + L, THEM + RS
 
 BOARD_CELLS = BOARD_SIZE * BOARD_SIZE
 BOARD_MASK = 0xffff
+BLOCKER_SLOTS = 1 | (1 << BOARD_CELLS) | (1 << (2 * BOARD_CELLS))
 RESERVE_MASK = 0b111111
 INF = float("inf")
 
 PART_LUT: list[list[int]] = []
 OWNER_CODES: list[tuple[int, list[int], list[int]]] = []
 SCORE_LUT: dict[int, dict[int, memoryview]] = {}
+THREE_GAPS: list[int] = []
 
 TT_NEXT, TT_VALUE, TT_SCORE, TT_FLAG, TT_DEPTH = 0, 1, 2, 3, 4
 TT_LOWERBOUND, TT_EXACT, TT_UPPERBOUND = 0, 1, 2
@@ -236,6 +241,9 @@ def successors(state: int, obstacle_i: int, player: int):
     p_top = p_top_s | p_top_m | pl
     o_top = (os & not_medium | om) & not_large | ol
 
+    their_large_slots = ol * BLOCKER_SLOTS
+    our_large_offset = player + L
+
     covered = 1 << obstacle_i | pl | ol
     free_l = ~covered & BOARD_MASK
     covered |= pm | om
@@ -270,17 +278,34 @@ def successors(state: int, obstacle_i: int, player: int):
         for lifted_state, lifted_ours, lifted_theirs in params:
             opponent_code = their_codes[lifted_theirs]
             for dest in PART_LUT[free_mask & ~lifted_theirs]:
-                score = scores[our_codes[lifted_ours | dest] + opponent_code]
-                pairs.append((lifted_state ^ (dest << board_offset), score))
+                our_top_after = lifted_ours | dest
+                score = scores[our_codes[our_top_after] + opponent_code]
+                child = lifted_state ^ (dest << board_offset)
+                if score < LOSS_SCORE:
+                    score = score_large_blockers(score, child, our_large_offset, their_large_slots,
+                                                 our_top_after, lifted_theirs)
+                pairs.append((child, score))
 
             cover_mask = free_mask & lifted_theirs
             if cover_mask:
                 index = our_codes[lifted_ours] + opponent_code
                 for dest in PART_LUT[cover_mask]:
                     score = scores[index - our_codes[dest]]
-                    pairs.append((lifted_state ^ (dest << board_offset), score))
+                    child = lifted_state ^ (dest << board_offset)
+                    if score < LOSS_SCORE:
+                        score = score_large_blockers(score, child, our_large_offset, their_large_slots,
+                                                     lifted_ours | dest, lifted_theirs ^ dest)
+                    pairs.append((child, score))
 
     return pairs
+
+
+def score_large_blockers(marked_score: int, state: int, our_large_offset: int, their_large_slots: int,
+                         ours: int, theirs: int) -> int:
+    our_large_slots = (state >> our_large_offset & BOARD_MASK) * BLOCKER_SLOTS
+    our_blocked = (THREE_GAPS[ours] & their_large_slots).bit_count()
+    their_blocked = (THREE_GAPS[theirs] & our_large_slots).bit_count()
+    return marked_score + BLOCKER_CHECK_OFFSET + LARGE_BLOCKED_THREE_DISCOUNT * (their_blocked - our_blocked)
 
 
 def board_masks(state: int, player: int) -> tuple[int, int, int]:
@@ -325,6 +350,29 @@ def init_luts():
     if win_length not in SCORE_LUT:
         layouts = {layout for layout, _, _ in OWNER_CODES}
         SCORE_LUT[win_length] = {layout: build_score_table(layout, win_length) for layout in layouts}
+    if win_length == 4 and not THREE_GAPS:
+        THREE_GAPS.extend(build_three_gaps())
+
+
+def build_three_gaps() -> list[int]:
+    masks = np.arange(1 << BOARD_CELLS, dtype=np.uint64)
+    gaps = np.zeros(len(masks), dtype=np.uint64)
+    for line in LINES[4]:
+        first_row, first_col = line[0]
+        last_row, last_col = line[-1]
+        if first_row == last_row:
+            shift = 0
+        elif first_col == last_col:
+            shift = BOARD_CELLS
+        else:
+            shift = 2 * BOARD_CELLS
+        line_bits = [1 << (row * BOARD_SIZE + col) for row, col in line]
+        line_mask = sum(line_bits)
+        owned = masks & line_mask
+        for gap in line_bits:
+            other_three = line_mask ^ gap
+            gaps[owned == other_three] |= gap << shift
+    return gaps.tolist()
 
 
 def part_lut_helper(x: int) -> list[int]:
@@ -378,25 +426,27 @@ def ownership_codes(obstacle: int) -> tuple[int, list[int], list[int]]:
 def build_score_table(obstacle: int, win_length: int) -> memoryview:
     line_shape = (3,) * win_length
     line_scores = np.zeros(line_shape, dtype=np.int16)
-    line_winners = np.zeros(line_shape, dtype=np.uint8)
+    line_flags = np.zeros(line_shape, dtype=np.uint8)
     for owners in np.ndindex(line_shape):
         our_count = owners.count(1)
         their_count = owners.count(2)
         if our_count == win_length:
-            line_winners[owners] = 1
+            line_flags[owners] = 1
         elif their_count == win_length:
-            line_winners[owners] = 2
+            line_flags[owners] = 2
         else:
             score = LINE_WEIGHTS[our_count] - LINE_WEIGHTS[their_count]
             if our_count and their_count:
                 score //= 2
+                if win_length == 4 and max(our_count, their_count) == 3:
+                    line_flags[owners] = 4
             line_scores[owners] = score
 
     playable_cells = [cell for cell in range(BOARD_CELLS) if cell != obstacle]
     axis_by_cell = {cell: axis for axis, cell in enumerate(playable_cells)}
     board_shape = (3,) * len(playable_cells)
     scores = np.zeros(board_shape, dtype=np.int16)
-    winners = np.zeros(board_shape, dtype=np.uint8)
+    flags = np.zeros(board_shape, dtype=np.uint8)
     for line in LINES[win_length]:
         line_cells = [row * BOARD_SIZE + col for row, col in line]
         if obstacle in line_cells:
@@ -405,8 +455,11 @@ def build_score_table(obstacle: int, win_length: int) -> memoryview:
         for cell in line_cells:
             line_on_board_shape[axis_by_cell[cell]] = 3
         scores += line_scores.reshape(line_on_board_shape)
-        winners |= line_winners.reshape(line_on_board_shape)
+        flags |= line_flags.reshape(line_on_board_shape)
 
+    # flag 4 marks three vs one lines for a blocker size check
+    scores[flags == 4] -= BLOCKER_CHECK_OFFSET
+    winners = flags & 3
     scores[winners == 1] = WIN_SCORE
     scores[winners >= 2] = -WIN_SCORE
     return memoryview(scores.reshape(-1))
