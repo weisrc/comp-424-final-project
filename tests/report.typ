@@ -149,17 +149,24 @@ The moves are ordered using $v_p$ in hope of pruning more branches earlier. Alth
 
 == Negascout Modification
 
-// TODO: maybe use negascout
+NegaScout assumes that, with good ordering, the first child is the best and every other child only needs to be shown to be no better. After the first child is searched with the full window $(alpha, beta)$, the remaining children are searched with the null window $(alpha, alpha + 1)$, which is much cheaper to prove. If a null-window search "fails high" ($alpha < v < beta$) the move was better than expected and is searched again with the full window $(-beta, -v)$.
+
+Two implementation details matter in Python. First, null-window searches are disabled (`scout_beta` stays at $beta$) at depth $<= 2$ when moves are enabled, because the subtrees are so small that a re-search costs more than it saves. Second, since all values are integers, $alpha + 1$ is the tightest null window.
 
 == Iterative Deepening for Time Management
 
-There is no reliable method to predict the amount of time for the algorithm to reach a certain depth since there are various factors from the game state itself to the execution environment. Hence, we are using iterative deepening to ensure that the agent can always return a move within the time limit.
+There is no reliable way to predict how long a given depth will take, since it depends on the position and on the execution environment. The agent therefore searches depth $1, 2, dots$ up to `MAX_SEARCH_DEPTH = 9` (or the plies left in the game). Each `negascout` call checks `time.perf_counter()` against the `deadline` (the step limit minus a 0.05 s margin) and raises `TimeoutError`. The exception is caught in `negascout_ids`, the unfinished iteration is thrown away, and the move from the last completed depth is returned. The search also stops early once a forced win or loss is found (`|value| >= WIN_SCORE`). If no iteration completes, or no move exists, the agent falls back to the first legal move from the environment.
 
-At the start of every `negamax` call, we check the time against the `deadline`. If time's up, we throw a `TimeoutError` that is caught in `negamax_ids`. However, this method introduces duplicate computation.
+The price of this robustness is repeated work. Because the number of nodes grows roughly geometrically with depth, iterations $1..k-1$ cost only a fraction of iteration $k$. That cost is partly paid back by the table, which provides the best move for ordering in the next iteration.
 
 == Transposition Table
 
+The table is a Python `dict` keyed by `(state, player)`. Each entry holds `(best_next_state, value, static_score, flag, depth)` with the flag one of lower bound, exact or upper bound, depending on whether the stored value failed high, was inside the window, or failed low.
 
+- Cutoffs are only taken when the stored depth equals the current depth exactly. Win values include the remaining depth, so a value from a different depth is not interchangeable.
+- Move hints are used from any entry that has a best move (except upper-bound entries, which have none that is meaningful). The hint is yielded first, and duplicates are skipped when ordering the remaining moves.
+- Replacement: an entry is overwritten if the new search is at least as deep. New entries are added only while the table is below `TT_MAX_ENTRIES = 150000`, which bounds memory.
+- Lifetime: the table lives for one `step` call and is shared by all iterations of that call. It is also cleared when the horizon is a game-ending draw, because values then depend on the draw rule.
 
 = Quantitative Analysis
 
@@ -190,5 +197,10 @@ At the start of every `negamax` call, we check the time against the `deadline`. 
 - MTD(f) or aspiration windows: Can reduce re-searches by limiting the search window, but both techniques depend heavily on the table, which we discard and rebuild each turn.
 - Retrograde analysis: While the game itself is relatively small, the state space (stacks, reserves, side to move) is large, making the computation and storage requirements impractical.
 
-= Future improvements
+= Future Improvements
 
++ Use partial iterations: because the best move from the previous iteration is searched first, a timed-out iteration that finished its first move can still be trusted more than the previous depth.
++ Keep the transposition table between turns with an aging scheme, and use entries with deeper or equal depth for cutoffs rather than requiring an exact match.
++ Richer evaluation: include reserves, stack depth and mobility, but only through additional table lookups so nodes stay cheap.
++ Extend the search when a move creates or blocks a three-in-a-line to reduce the horizon effect.
++ Keep an opening repertoire: the first few plies are the same for each obstacle class (3 classes), and could be precomputed offline.
