@@ -76,55 +76,68 @@ Python integers are immutable, hashable and compared in $O(1)$, so a state is di
 
 == Evaluation Function
 
-Leveraging our compact state representation, the top pieces $T(p)$ for a given player $p in P$ can be defined as the following #footnote[For convenience and clarity, we interpret a bitboard as the set of positions where the bits are set to `1` to utilize set operations.].
+#footnote[For clarity, a bitboard is interpreted as the set of cells whose bit is `1`.] The _top pieces_ of player $p$ are the pieces that are not covered:
 $
-   T_"small" (p) & = B(p, "small") \
-                 & without B("them" - p, "medium") \
-                 & without B("them" - p, "large") \
-  T_"medium" (p) & = B(p, "medium") \
-                 & without B("them" - p, "large") \
-   T_"large" (p) & = B(p, "large") \
-            T(p) & = T_"small" (p) union T_"medium" (p) union T_"large" (p)
+   T_"small" (p) & = B(p, "small") without B(p', "medium") without B(p', "large") \
+   &without B(p, "medium") without B(p, "large") \
+  T_"medium" (p) & = B(p, "medium") without B(p', "large") without B(p, "large") \
+   T_"large" (p) & = B(p, "large")
 $
+and $T(p) = T_"small" (p) union T_"medium" (p) union T_"large" (p)$. (The small/medium sets are computed against the _union_ of both players' larger pieces, since a cell can hold at most one piece of each size.)
 
+Only the top pieces matter for lines. Each of the 15 playable cells (the obstacle cell is excluded) is therefore in one of three states: empty (0), ours (1) or theirs (2). A board is encoded as a base-3 number
+$ iota = sum_(c in "cells") d_c dot 3^(m(c)) $
+where $d_c in {0, 1, 2}$ is the digit of cell $c$ and $m$ maps cells to digit positions. Because $T("us")$ and $T("them")$ are disjoint, the index is computed as $iota = "ours"[T("us")] + "theirs"[T("them")]$ with `theirs = 2 * ours`. Both are precomputed lists of length $2^16$, so `OWNER_CODES` holds one such pair per obstacle position.
 
-We define the following winning bitboard masks for rows, columns and diagonals as seen in `PATTERNS`. Then precompute a score lookup table `SCORE_LUT` for all possible 16-bit integer bitboards inside `init_luts`. The score $s(b)$ for a given top-piece bitboard $b$ of a player is defined as the following.
+The table `SCORE_LUT` stores the heuristic value of every one of the $3^15 = 14 #h(0.1em) 348 #h(0.1em) 907$ possible boards. Let $Pi$ be the winning lines (rows, columns, diagonals) that do not contain the obstacle, and let $n_"us" (pi)$ and $n_"them" (pi)$ be the number of top pieces of each side on line $pi$. With `LINE_WEIGHTS` $w = (0, 2, 8, 26)$,
 $
-  s(b) = cases(
-    W_"score" & "if" exists_(pi in Pi) |b inter pi| = 4,
-    sum_(pi in Pi) H^(|b inter pi|) & "otherwise"
+  ell(pi) = cases(
+    w[n_"us"] - w[n_"them"] & "if only one side is on" pi,
+    (w[n_"us"] - w[n_"them"]) / 2 & "if both sides are on" pi
+  )
+$
+and the table value is
+$
+  s(iota) = cases(
+    +W_"score" & "if" exists pi: n_"us" (pi) = 4,
+    -W_"score" & "if" exists pi: n_"them" (pi) = 4,
+    sum_(pi in Pi) ell(pi) & "otherwise"
+  )
+$
+with $W_"score" = 30000$. A contested line (some of ours, some of theirs) is worth half as much as an open line, because it is partly dead. A winning line of the opponent also counts as a loss for us. This matters because _lifting_ one of our pieces can uncover an opponent line.
+
+Blocker check for large pieces: A line where we hold three cells and the opponent holds one is not necessarily blocked. If the opponent's piece is small or medium, we can still cover it by dropping a larger piece. If it is large, it cannot be covered. This information is not stored in the top-piece ownership, so the table marks such lines with `BLOCKER_CHECK_OFFSET` (a very negative offset that pushes the score below $-W_"score"$). Only when a child's score falls in that range, `score_large_blockers` runs. It uses `THREE_GAPS[b]`, a table that lists, for each bitboard $b$, the missing cell of every line on which $b$ has exactly three cells. It counts how many of those gaps are covered by a large piece of the other side. The final score is `score + OFFSET + 8 * (their_blocked - our_blocked)`. The slow path is rare, so the common case stays $O(1)$.
+
+Symmetry reduction: The board has the 8 symmetries of the square, and the table depends only on the obstacle position up to symmetry. `ownership_codes` reflects rows and columns so the obstacle lies in the top-left quadrant and transposes if needed, leaving only 3 layouts (obstacle at cell 0, 1 or 5). Only 3 tables of $3^15$ `int16` values (about 28.7 MB each, 86 MB total) are built instead of 16. The remapping is folded into the per-cell weights of `OWNER_CODES`, so it costs nothing at search time.
+
+Search values: A larger $W_"score"$ than any heuristic sum lets the search detect terminal states without a separate win test. To prefer early wins and late losses, the search adds the remaining depth $d$ (larger $d$ means the win was found with more plies left, i.e. sooner):
+$
+  v(s, d) = cases(
+    W_"score" + d & "if" s = W_"score",
+    -W_"score" - d & "if" s = -W_"score",
+    s & "otherwise"
   )
 $
 
-where $H$ is the `HOSTILITY` and $Pi$ is the `PATTERNS` constants.
-Then the evaluation value of player $p$ is $hat(v)(p) = s(T(p)) - s(T("them" - p))$.
-A larger `HOSTILITY` constant will prioritize connecting its own pieces and blocking the opponent's connections.
-
-Since $W_"score" >> W_"threshold"$, a winning or losing terminal state can be reliably detected by checking if $abs(hat(v)(p)) > W_"threshold"$ by the search algorithm. To prioritize early wins and late losses, we normalize and include the depth counter $d$ in the value during search. The depth counter $d$ is the number of plies left in the search. So a larger $d$ means a shallower depth. Hence, define a depth-aware win-normalized evaluation function $v(p, d)$ as the following.
-
-$
-  v(p, d) = cases(
-    W + d & "if" hat(v)(p) > W_"threshold",
-    -W - d & "if" hat(v)(p) < -W_"threshold",
-    hat(v)(p) & "otherwise"
-  )
-$
+Draw handling: If moves are allowed, the game ends in a draw after `MAX_PLIES`. The agent computes the plies left in the game and, when the search depth reaches it, scores the horizon as a draw (0) rather than as a heuristic value. Without moves, a position where nobody can place any piece is also scored 0, and a player who cannot place passes the turn.
 
 == Move Generation
 
-A piece can only be dropped on an empty square or on top of a smaller piece. Let the set of all free squares $F_"size"$ a piece of such a size can be dropped on be defined as the following.
-
+A piece of size $sigma$ can be dropped on an empty cell or on any smaller piece. Let $F_sigma$ be the set of cells where size $sigma$ can legally land:
 $
-   F_"large" & = overline(T_"large" ("us") union T_"large" ("them") union "obstacle") \
-  F_"medium" & = overline(T_"medium"("us") union T_"medium" ("them") union F_"large") \
-   F_"small" & = overline(T_"small" ("us") union T_"small" ("them") union F_"medium")
+   F_"large" & = overline(B("us","large") union B("them","large") union "obstacle") \
+  F_"medium" & = overline(B("us","medium") union B("them","medium") union overline(F_"large")) \
+   F_"small" & = overline(B("us","small") union B("them","small") union overline(F_"medium"))
 $
+Here $overline(F)$ is the complement of $F$, i.e. the cells that already block this size.
+This is computed cumulatively (`covered`): large pieces and the obstacle block everything, then medium pieces are added for $F_"medium"$, then small pieces for $F_"small"$. Each set is a single 16-bit integer.
 
-Then the part decomposition of $F_"size"$ can be used as an XOR mask to generate all possible place/drop moves. For example, $"Parts"(1010) = {1000, 10}$. This part decomposition is precomputed into lookup table `PART_LUT` in `init_luts`.
+A set of cells is turned into individual moves with the precomputed `PART_LUT`, for example $"Parts"(1010_2) = {1000_2, 0010_2}$. Move generation is done in two stages:
 
-For moving a piece to another location, we effectively perform an XOR expansion of $"Parts"(T_"size" (p)) times "Parts"(F_"size")$ on the state. In the code, this is done in two stages.
++ Lift stage: pick a piece, either from the reserve (decrement its counter) or one of our top pieces of that size, from $"Parts"(T_sigma ("us"))$. The lifted state is the state with that bit XORed out. The sets of top pieces are updated for the pieces that become _exposed_ (e.g. lifting a large piece reveals our or their medium or small piece below it): `lifted_ours`, `lifted_theirs`.
++ Drop stage: for each $d in "Parts"(F_sigma without "lifted_theirs")$ (empty cells or our own covered cells) the new top set is `lifted_ours | d`. For each $d in "Parts"(F_sigma inter "lifted_theirs")$ (covering an opponent piece) the opponent index digit is turned into ours with a single subtraction, `scores[index - our_codes[d]]`.
 
-// TODO: add more details here
+Each child is `lifted_state ^ (d << offset)` with its score obtained by one table read. Moves in the second stage never recompute a full evaluation, so a node costs time proportional to its number of children, with small constants.
 
 == Negamax with Alpha-Beta Pruning
 
