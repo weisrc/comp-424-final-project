@@ -30,7 +30,7 @@
 
 = Executive Summary
 
-Our agent is a depth-limited adversarial search player for Gobblet Gobblers on a 4×4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
+Our agent is a depth-limited adversarial search player for Goblet Gobblers on a 4×4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
 
 The agent is built so every design choice favours cheaper nodes, and therefore greater depth, over a broader evaluation because of Python's lack of speed. Wins are scored as $plus.minus W + d$ so that the agent prefers quick wins and slow losses.
 
@@ -40,7 +40,7 @@ Its main strength is the fast move generation and cheap evaluation. Its main wea
 
 == State Representation
 
-In chess programming, a game state is typically stored as one 64-bit bitboard for each piece type and side, so that bitwise operations act on all squares in parallel. Gobblet Gobblers on a 4×4 board has 2 sides and 3 piece sizes, so we need six 16-bit bitboards. Each reserve counter takes 2 bits (values 0 to 3), giving six counters. We concatenate everything into one Python integer; the layout uses 54 bits per side and starts the opponent at bit 64, so the state fits in 118 bits.
+In chess programming, a game state is typically stored as one 64-bit bitboard for each piece type and side, so that bitwise operations act on all squares in parallel. Goblet Gobblers on a 4×4 board has 2 sides and 3 piece sizes, so we need six 16-bit bitboards. Each reserve counter takes 2 bits (values 0 to 3), giving six counters. We concatenate everything into one Python integer; the layout uses 54 bits per side and starts the opponent at bit 64, so the state fits in 118 bits.
 
 #align(center)[
   #show table.cell: set text(size: 8pt)
@@ -141,9 +141,9 @@ Each child is `lifted_state ^ (d << offset)` with its score obtained by one tabl
 
 == Negamax with Alpha-Beta Pruning
 
-Our implementation levarages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v_p = -v_q$ where the $p$'s opponent $q = "them" - p$ and $v_x = v(x, "depth counter during evaluation")$.
+Our implementation leverages Negamax to simplify the Minimax algorithm presented in class @wiki:negamax. Instead of two separate similar functions for the maximizing and minimizing players, Negamax uses one function to handle both players. In zero-sum games, $v_p = -v_q$ where the $p$'s opponent $q = "them" - p$ and $v_x = v(x, "depth counter during evaluation")$.
 
-This perpective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_p, beta_p) = (-beta_q, -alpha_q)$ where subscripts $p, q$ denote the side being evaluated.
+This perspective shift also holds true for handling the $(alpha, beta)$ values for Alpha-Beta Pruning. $(alpha_p, beta_p) = (-beta_q, -alpha_q)$ where subscripts $p, q$ denote the side being evaluated.
 
 The moves are ordered using $v_p$ in hope of pruning more branches earlier. Although, this evaluation heuristic function is suboptimal. We figured that prioritizing depth by using a simple performant evaluation function is more effective than using a complex alternative.
 
@@ -193,7 +193,7 @@ The table is a Python `dict` keyed by `(state, player)`. Each entry holds `(best
 = Alternatives
 
 - Plain minimax / negamax with alpha-beta: This simpler implementation was used as the baseline of our agent. The addition of NegaScout saves nodes when ordering is good.
-- Monte Carlo tree search: Needs no evaluation function and handles large branching factors, but random playouts are very expensive in Python and it is poor at forced tactics, which are prominent in Gobblet Gobblers.
+- Monte Carlo tree search: Needs no evaluation function and handles large branching factors, but random playouts are very expensive in Python and it is poor at forced tactics, which are prominent in Goblet Gobblers.
 - MTD(f) or aspiration windows: Can reduce re-searches by limiting the search window, but both techniques depend heavily on the table, which we discard and rebuild each turn.
 - Retrograde analysis: While the game itself is relatively small, the state space (stacks, reserves, side to move) is large, making the computation and storage requirements impractical.
 
