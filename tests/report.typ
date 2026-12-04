@@ -171,11 +171,48 @@ The table is a Python `dict` keyed by `(state, player)`. Each entry holds `(best
 = Quantitative Analysis
 
 == Depth and Variance Across Branches
+
+With 1.95 s per position on Apple silicon, IDS completed depths of 7, 7, 7, 7, 7, and 6 plies on the six positions in `tests/benchmarks.py`, in file order. Seven plies cover four of our moves and three replies. Terminal positions end some lines early, and cutoffs skip branches. In the third position, an exhaustive depth-3 search generated 2,376 to 3,717 further successors per first move. A faster CPU can let IDS finish more iterations within the same time budget.
+
 == Breadth, Move Ordering, and Pruning
-== Effects of obstacle position, reserve composition, and game phase
-== Heuristics and Optimizations Benchmarks
-== Win Rates against random play, an average human, and classmates' agents, distinguishing measured results from predictions.
-== W/D/L, seat effects, computation time, and any strikes or forfeits
+
+The same positions had 45 to 59 legal moves at the root. At depth 3, the full search generated 932,897 successors. Alpha-beta in generation order reduced that to 217,424. Sorting by the heuristic score brought it down to 62,523, a further 71% reduction. The transposition table made no difference to that count at this depth. The full NegaScout version generated 62,664 successors. All versions returned the same root scores in this test, and the extra 141 successors show that narrow windows can cost more when moves have to be searched again.
+
+== Effects of Obstacle Position, Reserve Composition, and Game Phase
+
+An obstacle on a non-corner edge leaves eight winning lines. A corner or interior obstacle leaves seven. Every configuration starts with 45 legal placements because all three sizes are available on 15 squares. Once a size runs out in reserve, placing that size stops, while visible pieces of that size can still move. Across 398 turns in our 24 local games, the mean legal-move count was 52.6 at plies 0 to 9, 47.3 at plies 10 to 29, and 45.1 from ply 30 onward (120, 151, and 127 turns). Mean placements fell from 31.9 to 5.8 to 0.2 as board moves took over.
+
+== Heuristic and Optimization Benchmarks
+
+The previous heuristic (`d979281`) valued a three-against-one line at 12 points for the side with three. The current version gives it 4 if the blocker is large, since that piece cannot be covered. After warmup, we timed nine batches of 3,000 passes per version, alternating which version ran first. Median throughput on the six benchmark positions went from 8.51 to 7.42 million generated and sorted successors per second. In three replayed alpha-beta positions at ply 24 or later, one per seed, it went from 6.95 to 4.14 million per second, with 52 of 115 successor scores changing. The size check costs more on the later sample, where it also changes more evaluations.
+
+== Win Rates and Predictions
+
+We won all 100 games against the random baseline. Adding one prior win and one prior loss gives a rough prediction of $101/102 approx 99.0%$ for another game against the same baseline. We expect to win more than half our games against a rules-aware human who usually checks only the next move and reply. As a rough prediction for a similarly strong classmate agent, an even score with the 47% draw rate from our latest alpha-beta run would mean a 26.5% win rate.
+
+== Match Results, Seat Effects, and Time
+
+We played 50 seat-swapped pairs against each of random, greedy, and MCTS. Our agent won all 100 games in each matchup. We tested against alpha-beta using `--autoplay --strict`. The earlier Negamax run used seeds 167511 to 167560. The latest NegaScout run used an Intel Core i5-8500 and 50 seat-swapped pairs at seeds 693675 to 693724. The table gives wins, draws, and losses (W/D/L) by seat and mean seconds per move. Match score is $(W + 0.5 D)/(W + D + L)$.
+
+#block(breakable: false)[
+  #set text(size: 8pt)
+  #table(
+    columns: (1fr, auto, auto, auto, auto),
+    align: (left, center, center, right, right),
+    inset: (x: 3pt, y: 3.158pt),
+    stroke: none,
+    table.header([Matchup], [P1 W/D/L], [P2 W/D/L], [Score], [Mean s]),
+    table.hline(stroke: 0.5pt),
+    [Random], [50/0/0], [50/0/0], [100%], [1.51],
+    [Greedy], [50/0/0], [50/0/0], [100%], [1.59],
+    [MCTS], [50/0/0], [50/0/0], [100%], [1.57],
+    [Negamax vs. alpha-beta], [18/30/2], [21/29/0], [68.5%], [1.96],
+    [NegaScout (latest) vs. alpha-beta], [31/19/0], [22/28/0], [76.5%], [1.79],
+    table.hline(stroke: 0.5pt),
+  )
+]
+
+Against alpha-beta, the earlier Negamax version went 39/59/2. NegaScout went 53/47/0, winning 62% of its games as P1 and 44% as P2. The match scores differ by 8 percentage points. Each version was tested with its own set of opening seeds. Both 100-game runs used a 100-ply cap and peaked at 1.96 s per move, with zero timeouts, illegal moves, exceptions, or forfeits.
 
 = Advantages and Disadvantages
 
