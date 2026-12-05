@@ -155,7 +155,7 @@ Against a classmate agent of similar strength, we would expect to split decisive
 
 == Match Results, Seat Effects, and Time
 
-We played 50 pairs per matchup, swapping seats in the two games of each pair. We tested both Negamax and NegaScout against alpha-beta in strict mode with a 100-ply cap. The NegaScout run used an Intel Core i5-8500. We report wins, draws, and losses by seat in a matchup table, along with match score and mean time per move.
+We played 50 pairs per matchup, swapping seats in the two games of each pair. We tested both Negamax and NegaScout against alpha-beta in strict mode with a 100-ply cap. The latest NegaScout run used an Intel Core i5-8500 at 3.00 GHz. We report wins, draws, and losses by seat in a matchup table, along with match score and mean time per move.
 
 #block(breakable: false)[
   #set text(size: 8pt)
@@ -175,7 +175,7 @@ We played 50 pairs per matchup, swapping seats in the two games of each pair. We
   )
 ]
 
-Against alpha-beta, NegaScout won 31 of 50 games as P1 and 22 of 50 as P2, with no losses in either seat. Its score was eight percentage points higher than Negamax's. Because the two runs used different openings and evaluations, that gap reflects how the complete versions performed in their respective batches. Both alpha-beta runs peaked at 1.96 s per move, with zero strikes and forfeits.
+Against alpha-beta, NegaScout won 31 of 50 games as P1 and 22 of 50 as P2, with no losses in either seat. Its score was eight percentage points higher than Negamax's. Because the two runs used different openings and evaluations, that gap reflects how the complete versions performed in their respective batches. In a separate run, NegaScout with the earlier heuristic scored 74.0% against alpha-beta. The two alpha-beta runs in the table peaked at 1.96 s per move, with zero strikes and forfeits.
 
 = Strengths and Limitations
 
@@ -197,3 +197,6 @@ An alternative is Monte Carlo tree search (MCTS), which estimates positions by s
 
 #colbreak(weak: true)
 
+= GitHub Commit
+
+#link("https://github.com/weisrc/comp-424-final-project/tree/c2abd91fae3405961ba6c5ed41beed494e15a93b")[`c2abd91fae3405961ba6c5ed41beed494e15a93b`]
