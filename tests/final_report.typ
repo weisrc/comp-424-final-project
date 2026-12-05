@@ -260,3 +260,7 @@ Against alpha-beta, NegaScout was winning 62% of its games as P1 and 44% as P2. 
 + Richer evaluation: include reserves, stack depth and mobility, but only through additional table lookups so nodes stay cheap.
 + Extend the search when a move creates or blocks a three-in-a-line to reduce the horizon effect.
 + Keep an opening repertoire: the first few plies are the same for each obstacle class (3 classes), and could be precomputed offline.
+
+= GitHub Commit
+
+https://github.com/weisrc/comp-424-final-project/tree/c2abd91fae3405961ba6c5ed41beed494e15a93b
