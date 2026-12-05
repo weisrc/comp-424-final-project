@@ -184,7 +184,7 @@ An obstacle on a non-corner edge leaves eight winning lines. A corner or interio
 
 == Heuristic and Optimization Benchmarks
 
-Please read the Evaluation Function section for the details of the heuristic.
+Please read the Evaluation Function section for the details of the heuristic. The transposition table also played a major role in improving the performance of our agent by effectively allowing our agent to go deeper into the search tree.
 
 The previous heuristic (state of commit `d979281`) valued a three-against-one line at 12 points for the side with three. The current version gives it 4 if the blocker is large, since that piece cannot be covered. After warmup, we timed nine batches of 3,000 passes per version, alternating which version ran first. Median throughput on the six benchmark positions went from 8.51 to 7.42 million generated and sorted successors per second. In three replayed alpha-beta positions at ply 24 or later, one per seed, it went from 6.95 to 4.14 million per second, with 52 of 115 successor scores changing. The size check costs more on the later sample, where it also changes more evaluations.
 
@@ -208,7 +208,7 @@ Note that the performance of our agent heavily depends on the machine executing 
 
 == Win Rates and Predictions
 
-We won all 100 games against the random baseline. Adding one prior win and one prior loss gives a rough prediction of $101/102 approx 99.0%$ for another game against the same baseline. We expect to win more than half our games against a rules-aware human who usually checks only the next move and reply. As a rough prediction for a similarly strong classmate agent, an even score with the 47% draw rate from our latest alpha-beta run would mean a 26.5% win rate.
+We won all 100 games against the random and greedy baseline. Beginner players are similar to minimax with a depth of two to three. So we expect our agent to win most of the games against them. As for games against other team's agents, we expect them to be somewhere between our agent and the alpha-beta agent in the best case. We don't know for sure since we haven't tested our agent against another team's agent.
 
 == Match Results, Seat Effects, and Time
 
@@ -218,20 +218,18 @@ We played 50 seat-swapped pairs against each of random, greedy, and MCTS. Our ag
   #set text(size: 8pt)
   #table(
     columns: (1fr, auto, auto, auto, auto),
-    align: (left, center, center, right, right),
-    inset: (x: 3pt, y: 3.158pt),
     stroke: none,
-    table.header([Matchup], [P1 W/D/L], [P2 W/D/L], [Score], [Mean time (s)]),
+    table.header([Opponent], [P1 W/D/L], [P2 W/D/L], [Score], [Mean time (s)]),
     table.hline(stroke: 0.5pt),
     [Random], [50/0/0], [50/0/0], [100%], [1.51],
     [Greedy], [50/0/0], [50/0/0], [100%], [1.59],
     [MCTS], [50/0/0], [50/0/0], [100%], [1.57],
-    [Alpha-beta], [31/19/0], [22/28/0], [76.5%], [1.79],
+    [Alpha-Beta], [31/19/0], [22/28/0], [76.5%], [1.79],
     table.hline(stroke: 0.5pt),
   )
 ]
 
-Against alpha-beta, NegaScout went 53/47/0, winning 62% of its games as P1 and 44% as P2. This difference is expected since the first player to move has a major advantage. As for the maximum time, it is 1.96 seconds. We saw zero timeouts, illegal moves, exceptions, or forfeits.
+Against alpha-beta, NegaScout was winning 62% of its games as P1 and 44% as P2. This difference is expected since the first player to move has a major advantage. As for the maximum time, it is 1.96 seconds. We saw zero timeouts, illegal moves, exceptions, or forfeits.
 
 
 
