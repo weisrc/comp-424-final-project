@@ -23,10 +23,16 @@
 )
 
 
-#show raw: set text(font: "FiraCode Nerd Font", size: 8pt)
-#show raw.where(block: true): block.with(
-  inset: 10pt,
-)
+#show raw: set text(font: "Libertinus Serif", size: 8pt)
+#show raw.where(block: true): code => context {
+  let inset = 10pt
+  let height = measure(code).height + 2 * inset
+  block(
+    height: height,
+    inset: inset,
+    text(font: ("FiraCode Nerd Font", "DejaVu Sans Mono"), code),
+  )
+}
 
 = Executive Summary
 
