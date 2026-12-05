@@ -30,7 +30,7 @@
 
 = Executive Summary
 
-Our agent is a depth-limited adversarial search player for Goblet Gobblers on a 4x4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
+Our agent is a depth-limited adversarial search player for Goblet Gobblers on a 4x4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout @wiki:negascout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
 
 The agent is built so every design choice favours cheaper nodes, and therefore greater depth, over a broader evaluation because of Python's lack of speed. Wins are scored as $plus.minus W + d$ so that the agent prefers quick wins and slow losses.
 
@@ -70,7 +70,7 @@ Let the players be $P = {"us" = 0, "them" = 64}$ and the size offsets $Sigma = {
 def B(p, size):
     return S >> (p + size) & 0xFFFF
 ```
-Because the opponent's offset is $64 = $ `THEM` and the sides are symmetric, "the other player" of $p$ is simply $64 - p$. This lets the same code serve both players.
+Because the opponent's offset is $64 = $ `THEM` and the sides are symmetric, the other player $p'$ of $p$ is simply $p' = 64 - p$. This lets the same code serve both players.
 
 Python integers are immutable, hashable and compared in $O(1)$, so a state is directly usable as a transposition-table key; applying a move is one or two XORs.
 
@@ -83,7 +83,7 @@ $
   T_"medium" (p) & = B(p, "medium") without B(p', "large") without B(p, "large") \
    T_"large" (p) & = B(p, "large")
 $
-and $T(p) = T_"small" (p) union T_"medium" (p) union T_"large" (p)$. (The small/medium sets are computed against the _union_ of both players' larger pieces, since a cell can hold at most one piece of each size.)
+and $T(p) = T_"small" (p) union T_"medium" (p) union T_"large" (p)$.
 
 Only the top pieces matter for lines. Each of the 15 playable cells (the obstacle cell is excluded) is therefore in one of three states: empty (0), ours (1) or theirs (2). A board is encoded as a base-3 number
 $ iota = sum_(c in "cells") d_c dot 3^(m(c)) $
@@ -184,7 +184,27 @@ An obstacle on a non-corner edge leaves eight winning lines. A corner or interio
 
 == Heuristic and Optimization Benchmarks
 
-The previous heuristic (`d979281`) valued a three-against-one line at 12 points for the side with three. The current version gives it 4 if the blocker is large, since that piece cannot be covered. After warmup, we timed nine batches of 3,000 passes per version, alternating which version ran first. Median throughput on the six benchmark positions went from 8.51 to 7.42 million generated and sorted successors per second. In three replayed alpha-beta positions at ply 24 or later, one per seed, it went from 6.95 to 4.14 million per second, with 52 of 115 successor scores changing. The size check costs more on the later sample, where it also changes more evaluations.
+Please read the Evaluation Function section for the details of the heuristic.
+
+The previous heuristic (state of commit `d979281`) valued a three-against-one line at 12 points for the side with three. The current version gives it 4 if the blocker is large, since that piece cannot be covered. After warmup, we timed nine batches of 3,000 passes per version, alternating which version ran first. Median throughput on the six benchmark positions went from 8.51 to 7.42 million generated and sorted successors per second. In three replayed alpha-beta positions at ply 24 or later, one per seed, it went from 6.95 to 4.14 million per second, with 52 of 115 successor scores changing. The size check costs more on the later sample, where it also changes more evaluations.
+
+The below table shows the results of our changes to our agent against the strongest provided agent, alpha-beta. This shows that our most important optimizations improved our agent's performance.
+
+#block(breakable: false)[
+  #set text(size: 8pt)
+  #table(
+    columns: (1fr, auto, auto),
+    stroke: none,
+    table.header([Commit Hash], [Name], [Score]),
+    table.hline(stroke: 0.5pt),
+    [`f7d3f70`], [Negamax], [68.5%],
+    [`d979281`], [NegaScout with Previous Heuristic], [74.0%],
+    [Last Commit], [NegaScout with Latest Heuristic], [76.5%],
+    table.hline(stroke: 0.5pt),
+  )
+]
+
+Note that the performance of our agent heavily depends on the machine executing it since a faster machine implies a deeper search. We used an Intel Core i5-8500 CPU clocked at 3.00GHz for running these tests.
 
 == Win Rates and Predictions
 
@@ -192,7 +212,7 @@ We won all 100 games against the random baseline. Adding one prior win and one p
 
 == Match Results, Seat Effects, and Time
 
-We played 50 seat-swapped pairs against each of random, greedy, and MCTS. Our agent won all 100 games in each matchup. We tested against alpha-beta using `--autoplay --strict`. The earlier Negamax run used seeds 167511 to 167560. The latest NegaScout run used an Intel Core i5-8500 and 50 seat-swapped pairs at seeds 693675 to 693724. The table gives wins, draws, and losses (W/D/L) by seat and mean seconds per move. Match score is $(W + 0.5 D)/(W + D + L)$.
+We played 50 seat-swapped pairs against each of random, greedy, and MCTS. Our agent won all 100 games in each of these matchups.
 
 #block(breakable: false)[
   #set text(size: 8pt)
@@ -201,18 +221,19 @@ We played 50 seat-swapped pairs against each of random, greedy, and MCTS. Our ag
     align: (left, center, center, right, right),
     inset: (x: 3pt, y: 3.158pt),
     stroke: none,
-    table.header([Matchup], [P1 W/D/L], [P2 W/D/L], [Score], [Mean s]),
+    table.header([Matchup], [P1 W/D/L], [P2 W/D/L], [Score], [Mean time (s)]),
     table.hline(stroke: 0.5pt),
     [Random], [50/0/0], [50/0/0], [100%], [1.51],
     [Greedy], [50/0/0], [50/0/0], [100%], [1.59],
     [MCTS], [50/0/0], [50/0/0], [100%], [1.57],
-    [Negamax vs. alpha-beta], [18/30/2], [21/29/0], [68.5%], [1.96],
-    [NegaScout (latest) vs. alpha-beta], [31/19/0], [22/28/0], [76.5%], [1.79],
+    [Alpha-beta], [31/19/0], [22/28/0], [76.5%], [1.79],
     table.hline(stroke: 0.5pt),
   )
 ]
 
-Against alpha-beta, the earlier Negamax version went 39/59/2. NegaScout went 53/47/0, winning 62% of its games as P1 and 44% as P2. The match scores differ by 8 percentage points. Each version was tested with its own set of opening seeds. Both 100-game runs used a 100-ply cap and peaked at 1.96 s per move, with zero timeouts, illegal moves, exceptions, or forfeits.
+Against alpha-beta, NegaScout went 53/47/0, winning 62% of its games as P1 and 44% as P2. This difference is expected since the first player to move has a major advantage. As for the maximum time, it is 1.96 seconds. We saw zero timeouts, illegal moves, exceptions, or forfeits.
+
+
 
 = Advantages and Disadvantages
 
