@@ -1,7 +1,7 @@
 #import "@preview/charged-ieee:0.1.4": ieee
 
 #show: ieee.with(
-  title: [Negascout with Alpha-Beta Pruning, Iterative Deepening and Transposition Table],
+  title: [NegaScout with Alpha-Beta Pruning, Iterative Deepening, and a Transposition Table],
   authors: (
     (
       name: "Wei Heng Jiang",
@@ -30,7 +30,7 @@
 
 = Executive Summary
 
-Our agent is a depth-limited adversarial search player for Goblet Gobblers on a 4x4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout @wiki:negascout with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, always returning the move from the deepest fully completed iteration.
+Our agent is a depth-limited adversarial search player for Goblet Gobblers on a 4x4 board. It combines four ideas: (1) compressing the board state into an integer; (2) a table lookup, indexed by a base-3 encoding of which player owns the top piece on each cell, so that scoring a move costs $O(1)$; (3) NegaScout @reinefeld1983 with alpha-beta pruning, iterative deepening and a transposition table; and (4) time management by iterative deepening, returning the move from the deepest fully completed iteration.
 
 The agent is built so every design choice favours cheaper nodes, and therefore greater depth, over a broader evaluation because of Python's lack of speed. Wins are scored as $plus.minus W + d$ so that the agent prefers quick wins and slow losses.
 
@@ -172,7 +172,14 @@ The table is a Python `dict` keyed by `(state, player)`. Each entry holds `(best
 
 == Depth and Variance Across Branches
 
-With 1.95 s per position on Apple silicon, IDS completed depths of 7, 7, 7, 7, 7, and 6 plies on the six positions in `tests/benchmarks.py`, in file order. Seven plies cover four of our moves and three replies. Terminal positions end some lines early, and cutoffs skip branches. In the third position, an exhaustive depth-3 search generated 2,376 to 3,717 further successors per first move. A faster CPU can let IDS finish more iterations within the same time budget.
+We measured completed search depth on all 32 positions in `tests/benchmarks.py`, split evenly between an edge obstacle and an interior obstacle. Each position ran three times on Apple silicon with a 1.95 s search budget. We took the median completed depth for each position and plotted it against the number of pieces on the board, including covered pieces (@fig-depth). Across positions, the mean was 6.72 plies and the sample variance was 0.98 plies squared. Twenty-five positions completed seven plies.
+
+In the three positions below six plies, the search stopped after finding a forced win or loss. At 15 pieces, completed depths ranged from three to eight, so piece count alone did little to predict depth.
+
+#figure(
+  image("depth-by-pieces.svg", width: 100%),
+  caption: [Completed depth by piece count. Labels give the number of positions at shared points.],
+) <fig-depth>
 
 == Breadth, Move Ordering, and Pruning
 
